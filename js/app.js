@@ -562,13 +562,26 @@
   /* ========================================================================
      圖片載入、縮放、旋轉、框選與預覽繪製
      ======================================================================== */
-  function applyZoomUI() {
-    const clamped = Math.max(0.5, Math.min(3.0, Math.round(state.zoom * 10) / 10));
+  function applyZoomUI(keepCenter = true) {
+    const clamped = Math.max(0.5, Math.min(3.0, Math.round(state.zoom * 100) / 100));
     state.zoom = clamped;
     els.zoomLabel.textContent = `${Math.round(clamped * 100)}%`;
     if (state.sourceImage) {
+      const vp = els.zoomViewport;
+      const oldW = els.canvasStage.offsetWidth || vp.clientWidth;
+      const oldH = els.canvasStage.offsetHeight || vp.clientHeight;
+      const centerRatioX = keepCenter && oldW > 0 ? (vp.scrollLeft + vp.clientWidth / 2) / oldW : 0.5;
+      const centerRatioY = keepCenter && oldH > 0 ? (vp.scrollTop + vp.clientHeight / 2) / oldH : 0.5;
+
       const targetWidth = Math.max(180, Math.round(state.baseDisplayWidth * clamped));
       els.canvasStage.style.width = `${targetWidth}px`;
+
+      if (keepCenter) {
+        const newW = els.canvasStage.offsetWidth || targetWidth;
+        const newH = els.canvasStage.offsetHeight || oldH;
+        vp.scrollLeft = Math.max(0, centerRatioX * newW - vp.clientWidth / 2);
+        vp.scrollTop = Math.max(0, centerRatioY * newH - vp.clientHeight / 2);
+      }
     }
   }
 
@@ -1006,12 +1019,15 @@
       syncPhotoFullscreenBtn();
     });
 
-    // 圖片觸控雙指縮放 + 單指點擊播放位置 + 單指拖曳框選區域
+    // 圖片觸控雙指縮放 + 單指直接拖曳移動圖片 + 單指原地長按再拖曳框選區域 + 單指點擊播放
     const activePointers = new Map();
-    let dragStart = null;
+    let gestureMode = 'idle'; // 'idle' | 'pending' | 'pan' | 'crop' | 'pinch'
+    let longPressTimer = null;
+    let startClient = null;
+    let startScroll = null;
+    let dragStartRel = null;
     let pinchStartDist = 0;
     let pinchStartZoom = 1.0;
-    let wasPinching = false;
 
     const getRelPoint = (e) => {
       const rect = els.previewCanvas.getBoundingClientRect();
@@ -1026,22 +1042,43 @@
       return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
     };
 
+    const clearLongPress = () => {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+
     els.canvasStage.addEventListener('pointerdown', (e) => {
       if (!state.sourceImage) return;
       try { els.canvasStage.setPointerCapture(e.pointerId); } catch (_) {}
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (activePointers.size === 2) {
-        // 進入雙指縮放模式：取消單指框選
-        dragStart = null;
-        clearCrop();
-        wasPinching = true;
+        clearLongPress();
+        els.canvasStage.classList.remove('is-cropping', 'is-panning');
+        gestureMode = 'pinch';
         pinchStartDist = Math.max(10, getPinchDist());
         pinchStartZoom = state.zoom;
-      } else if (activePointers.size === 1 && !wasPinching) {
-        dragStart = getRelPoint(e);
-        state.cropRect = { x: dragStart.x, y: dragStart.y, w: 0, h: 0 };
-        updateCropBoxUI();
+      } else if (activePointers.size === 1 && gestureMode !== 'pinch') {
+        gestureMode = 'pending';
+        startClient = { x: e.clientX, y: e.clientY };
+        startScroll = { left: els.zoomViewport.scrollLeft, top: els.zoomViewport.scrollTop };
+        dragStartRel = getRelPoint(e);
+
+        clearLongPress();
+        longPressTimer = setTimeout(() => {
+          if (gestureMode === 'pending') {
+            gestureMode = 'crop';
+            els.canvasStage.classList.add('is-cropping');
+            state.cropRect = { x: dragStartRel.x, y: dragStartRel.y, w: 0, h: 0 };
+            updateCropBoxUI();
+            if (navigator.vibrate) {
+              try { navigator.vibrate(20); } catch (_) {}
+            }
+            showToast('已進入框選模式，拖曳即可選取掃描範圍');
+          }
+        }, 380);
       }
     });
 
@@ -1049,43 +1086,64 @@
       if (activePointers.has(e.pointerId)) {
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
-      if (activePointers.size === 2) {
+      if (activePointers.size === 2 || gestureMode === 'pinch') {
         const dist = getPinchDist();
         if (pinchStartDist > 0 && dist > 0) {
           state.zoom = pinchStartZoom * (dist / pinchStartDist);
-          applyZoomUI();
+          applyZoomUI(true);
         }
         return;
       }
-      if (!dragStart || wasPinching) return;
-      const cur = getRelPoint(e);
-      state.cropRect = {
-        x: Math.min(dragStart.x, cur.x),
-        y: Math.min(dragStart.y, cur.y),
-        w: Math.abs(cur.x - dragStart.x),
-        h: Math.abs(cur.y - dragStart.y)
-      };
-      updateCropBoxUI();
+
+      if (gestureMode === 'pending' && startClient) {
+        const moved = Math.hypot(e.clientX - startClient.x, e.clientY - startClient.y);
+        if (moved > 8) {
+          // 還沒長按就開始移動 -> 進入單指拖曳移動圖片模式
+          clearLongPress();
+          gestureMode = 'pan';
+          els.canvasStage.classList.add('is-panning');
+        }
+      }
+
+      if (gestureMode === 'pan' && startClient && startScroll) {
+        els.zoomViewport.scrollLeft = startScroll.left - (e.clientX - startClient.x);
+        els.zoomViewport.scrollTop = startScroll.top - (e.clientY - startClient.y);
+        return;
+      }
+
+      if (gestureMode === 'crop' && dragStartRel) {
+        const cur = getRelPoint(e);
+        state.cropRect = {
+          x: Math.min(dragStartRel.x, cur.x),
+          y: Math.min(dragStartRel.y, cur.y),
+          w: Math.abs(cur.x - dragStartRel.x),
+          h: Math.abs(cur.y - dragStartRel.y)
+        };
+        updateCropBoxUI();
+      }
     });
 
     const endPointer = (e) => {
       activePointers.delete(e.pointerId);
+      clearLongPress();
+      els.canvasStage.classList.remove('is-cropping', 'is-panning');
 
-      if (wasPinching) {
+      if (gestureMode === 'pinch') {
         if (activePointers.size === 0) {
-          wasPinching = false;
+          gestureMode = 'idle';
           pinchStartDist = 0;
         }
-        dragStart = null;
         return;
       }
 
-      if (!dragStart) return;
-      const cur = getRelPoint(e);
-      dragStart = null;
-      if (!state.cropRect || state.cropRect.w < 0.03 || state.cropRect.h < 0.03) {
-        clearCrop();
-        // 單指點擊：比對詞級辨識框或行級框，從該處開始朗讀
+      const finishedMode = gestureMode;
+      if (activePointers.size === 0) {
+        gestureMode = 'idle';
+      }
+
+      if (finishedMode === 'pending') {
+        // 單指原地輕點：從點擊到的詞／句位置開始朗讀
+        const cur = getRelPoint(e);
         let hitIdx = -1;
         if (state.sentenceWordBoxes.length > 0) {
           hitIdx = state.sentenceWordBoxes.findIndex((wBoxes) =>
@@ -1106,6 +1164,10 @@
         }
         if (hitIdx >= 0) {
           tts.playIndex(hitIdx);
+        }
+      } else if (finishedMode === 'crop') {
+        if (!state.cropRect || state.cropRect.w < 0.03 || state.cropRect.h < 0.03) {
+          clearCrop();
         }
       }
     };
