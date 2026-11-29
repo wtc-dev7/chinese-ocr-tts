@@ -40,6 +40,22 @@
         const all = this.synth.getVoices() || [];
         const isOnline = Boolean(global.navigator && global.navigator.onLine);
 
+        // 只保留繁體中文／臺灣中文（含港澳繁中）、英文、日文語音
+        const filtered = all.filter((v) => {
+          const lang = (v.lang || '').toLowerCase();
+          const name = (v.name || '').toLowerCase();
+          if (lang.startsWith('zh-tw') || lang.startsWith('zh-hk') || lang.includes('hant') ||
+              name.includes('taiwan') || name.includes('臺灣') || name.includes('台灣') ||
+              name.includes('yating') || name.includes('hanhan') || name.includes('zhiwei') ||
+              name.includes('國語')) {
+            return true;
+          }
+          if (lang.startsWith('en') || lang.startsWith('ja')) {
+            return true;
+          }
+          return false;
+        });
+
         // 離線優先 Yating；有網路優先 Google 國語(臺灣)
         const scoreVoice = (v) => {
           const name = (v.name || '').toLowerCase();
@@ -50,12 +66,12 @@
           if (name.includes('yating')) return isOnline ? 250 : 300;
           if (isZhTw) return 150;
           if (lang.startsWith('zh-hk')) return 110;
-          if (lang.startsWith('zh-cn') || lang.includes('hans')) return 90;
-          if (lang.startsWith('zh')) return 70;
+          if (lang.startsWith('en')) return 60;
+          if (lang.startsWith('ja')) return 50;
           return 10;
         };
 
-        this.voices = all.slice().sort((a, b) => {
+        this.voices = filtered.sort((a, b) => {
           const diff = scoreVoice(b) - scoreVoice(a);
           if (diff !== 0) return diff;
           if (a.localService !== b.localService) return a.localService ? -1 : 1;

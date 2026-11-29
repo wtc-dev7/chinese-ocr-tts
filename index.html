@@ -112,8 +112,8 @@
 
     <!-- 下方響應式雙欄：左側圖片 ＋ 右側逐行朗讀筆記 -->
     <div class="workspace-split">
-      <!-- 左側：圖片預覽與縮放（右上角含開始掃描） -->
-      <section class="notebook-card photo-card" aria-labelledby="photo-heading">
+      <!-- 左側：圖片預覽與縮放（右上角含開始掃描與全螢幕） -->
+      <section id="photo-card" class="notebook-card photo-card" aria-labelledby="photo-heading">
         <div class="card-header">
           <h2 id="photo-heading">圖片預覽</h2>
           <div class="photo-header-right">
@@ -138,10 +138,31 @@
               <button id="btn-clear-crop" class="tool-btn hidden" type="button">全圖</button>
               <button id="btn-clear-image" class="tool-btn danger-btn" type="button">清除</button>
             </div>
+            <button id="btn-photo-fullscreen" class="tool-btn" type="button" title="圖片全螢幕檢視與操作">全螢幕</button>
             <button id="btn-scan" class="primary-cta compact-cta" type="button" disabled>
               <span id="btn-scan-label">開始掃描</span>
             </button>
           </div>
+        </div>
+
+        <!-- 圖片區上方播放控制列 -->
+        <div id="photo-tts-bar" class="photo-tts-bar">
+          <div class="ctrl-group">
+            <button id="photo-btn-prev" class="icon-ctrl-btn compact-tts-btn" type="button" disabled title="上一句" aria-label="上一句">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button id="photo-btn-play-pause" class="icon-ctrl-btn play-btn compact-tts-btn" type="button" disabled title="播放／暫停" aria-label="開始朗讀">
+              <svg id="photo-icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+              <svg id="photo-icon-pause" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            </button>
+            <button id="photo-btn-next" class="icon-ctrl-btn compact-tts-btn" type="button" disabled title="下一句" aria-label="下一句">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+            <button id="photo-btn-stop" class="icon-ctrl-btn stop-btn compact-tts-btn" type="button" disabled title="停止" aria-label="停止朗讀">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>
+            </button>
+          </div>
+          <span id="photo-tts-status" class="photo-tts-status">0 / 0</span>
         </div>
 
         <div id="drop-zone" class="preview-zone" tabindex="0" aria-label="圖片預覽與拖曳上傳區">
@@ -310,12 +331,12 @@
 
   <script src="./vendor/tesseract/tesseract.min.js"></script>
   <script src="./vendor/paddleocr/ort/ort.min.js"></script>
-  <script src="./js/layout-analyzer.js?v=22"></script>
-  <script src="./js/s2t.js?v=22"></script>
-  <script src="./js/proofreader.js?v=22"></script>
-  <script src="./js/paddle-ocr.js?v=22"></script>
-  <script src="./js/ocr-engine.js?v=22"></script>
-  <script src="./js/tts-engine.js?v=22"></script>
-  <script src="./js/app.js?v=22"></script>
+  <script src="./js/layout-analyzer.js?v=26"></script>
+  <script src="./js/s2t.js?v=26"></script>
+  <script src="./js/proofreader.js?v=26"></script>
+  <script src="./js/paddle-ocr.js?v=26"></script>
+  <script src="./js/ocr-engine.js?v=26"></script>
+  <script src="./js/tts-engine.js?v=26"></script>
+  <script src="./js/app.js?v=26"></script>
 </body>
 </html>
