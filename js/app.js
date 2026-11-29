@@ -45,6 +45,16 @@
     speedPresets: document.querySelectorAll('.preset-btn'),
     selectVoice: document.getElementById('select-voice'),
 
+    photoCard: document.getElementById('photo-card'),
+    btnPhotoFullscreen: document.getElementById('btn-photo-fullscreen'),
+    photoBtnPrev: document.getElementById('photo-btn-prev'),
+    photoBtnPlayPause: document.getElementById('photo-btn-play-pause'),
+    photoIconPlay: document.getElementById('photo-icon-play'),
+    photoIconPause: document.getElementById('photo-icon-pause'),
+    photoBtnNext: document.getElementById('photo-btn-next'),
+    photoBtnStop: document.getElementById('photo-btn-stop'),
+    photoTtsStatus: document.getElementById('photo-tts-status'),
+
     imageToolbar: document.getElementById('image-toolbar'),
     chkShowBoxes: document.getElementById('chk-show-boxes'),
     highlightAlphaSlider: document.getElementById('highlight-alpha-slider'),
@@ -214,7 +224,10 @@
     els.iconPause.classList.toggle('hidden', !showPause);
     els.focusIconPlay.classList.toggle('hidden', showPause);
     els.focusIconPause.classList.toggle('hidden', !showPause);
+    els.photoIconPlay.classList.toggle('hidden', showPause);
+    els.photoIconPause.classList.toggle('hidden', !showPause);
     els.btnPlayPause.setAttribute('aria-label', showPause ? '暫停朗讀' : '開始朗讀');
+    els.photoBtnPlayPause.setAttribute('aria-label', showPause ? '暫停朗讀' : '開始朗讀');
   }
 
   /* ========================================================================
@@ -247,6 +260,11 @@
       els.btnNext.disabled = !hasText || currentIndex >= total - 1;
       els.btnStop.disabled = !isPlaying && !isPaused;
 
+      els.photoBtnPlayPause.disabled = els.btnPlayPause.disabled;
+      els.photoBtnPrev.disabled = els.btnPrev.disabled;
+      els.photoBtnNext.disabled = els.btnNext.disabled;
+      els.photoBtnStop.disabled = els.btnStop.disabled;
+
       updatePlayButtonIcons(isPlaying, isPaused);
 
       els.focusPrev.disabled = els.btnPrev.disabled;
@@ -274,6 +292,7 @@
     const displayIdx = total > 0 ? Math.min(total, index + 1) : 0;
     els.spotlightCounter.textContent = `${displayIdx} / ${total}`;
     els.focusCounter.textContent = `${displayIdx} / ${total}`;
+    els.photoTtsStatus.textContent = `${displayIdx} / ${total}`;
   }
 
   /* ========================================================================
@@ -966,23 +985,79 @@
       applyZoomUI();
     }, { passive: false });
 
-    // 圖片框選與點擊詞／句跳轉朗讀
+    // 圖片區全螢幕切換（滿版檢視，相容所有手機、平板、桌面瀏覽器與 PWA）
+    const syncPhotoFullscreenBtn = () => {
+      const isFs = els.photoCard.classList.contains('is-fullscreen');
+      els.btnPhotoFullscreen.textContent = isFs ? '退出全螢幕' : '全螢幕';
+      if (state.sourceImage) {
+        const vw = Math.max(260, els.zoomViewport.clientWidth - 20);
+        const outW = els.previewCanvas.width;
+        const outH = els.previewCanvas.height;
+        const maxH = isFs ? Math.max(400, els.zoomViewport.clientHeight - 20) : 460;
+        const fitByHeight = Math.round((maxH * outW) / Math.max(1, outH));
+        state.baseDisplayWidth = Math.max(220, Math.min(vw, fitByHeight, outW));
+        applyZoomUI();
+      }
+    };
+    els.btnPhotoFullscreen.addEventListener('click', () => {
+      const entering = !els.photoCard.classList.contains('is-fullscreen');
+      els.photoCard.classList.toggle('is-fullscreen', entering);
+      document.body.style.overflow = entering ? 'hidden' : '';
+      syncPhotoFullscreenBtn();
+    });
+
+    // 圖片觸控雙指縮放 + 單指點擊播放位置 + 單指拖曳框選區域
+    const activePointers = new Map();
     let dragStart = null;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1.0;
+    let wasPinching = false;
+
     const getRelPoint = (e) => {
       const rect = els.previewCanvas.getBoundingClientRect();
       const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
       const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
       return { x, y };
     };
+
+    const getPinchDist = () => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    };
+
     els.canvasStage.addEventListener('pointerdown', (e) => {
       if (!state.sourceImage) return;
-      els.canvasStage.setPointerCapture(e.pointerId);
-      dragStart = getRelPoint(e);
-      state.cropRect = { x: dragStart.x, y: dragStart.y, w: 0, h: 0 };
-      updateCropBoxUI();
+      try { els.canvasStage.setPointerCapture(e.pointerId); } catch (_) {}
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2) {
+        // 進入雙指縮放模式：取消單指框選
+        dragStart = null;
+        clearCrop();
+        wasPinching = true;
+        pinchStartDist = Math.max(10, getPinchDist());
+        pinchStartZoom = state.zoom;
+      } else if (activePointers.size === 1 && !wasPinching) {
+        dragStart = getRelPoint(e);
+        state.cropRect = { x: dragStart.x, y: dragStart.y, w: 0, h: 0 };
+        updateCropBoxUI();
+      }
     });
+
     els.canvasStage.addEventListener('pointermove', (e) => {
-      if (!dragStart) return;
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (activePointers.size === 2) {
+        const dist = getPinchDist();
+        if (pinchStartDist > 0 && dist > 0) {
+          state.zoom = pinchStartZoom * (dist / pinchStartDist);
+          applyZoomUI();
+        }
+        return;
+      }
+      if (!dragStart || wasPinching) return;
       const cur = getRelPoint(e);
       state.cropRect = {
         x: Math.min(dragStart.x, cur.x),
@@ -992,13 +1067,25 @@
       };
       updateCropBoxUI();
     });
-    const endDrag = (e) => {
+
+    const endPointer = (e) => {
+      activePointers.delete(e.pointerId);
+
+      if (wasPinching) {
+        if (activePointers.size === 0) {
+          wasPinching = false;
+          pinchStartDist = 0;
+        }
+        dragStart = null;
+        return;
+      }
+
       if (!dragStart) return;
-      const cur = e ? getRelPoint(e) : dragStart;
+      const cur = getRelPoint(e);
       dragStart = null;
       if (!state.cropRect || state.cropRect.w < 0.03 || state.cropRect.h < 0.03) {
         clearCrop();
-        // 優先比對詞級辨識框，其次比對行級框，點擊即可從該處開始朗讀
+        // 單指點擊：比對詞級辨識框或行級框，從該處開始朗讀
         let hitIdx = -1;
         if (state.sentenceWordBoxes.length > 0) {
           hitIdx = state.sentenceWordBoxes.findIndex((wBoxes) =>
@@ -1022,8 +1109,8 @@
         }
       }
     };
-    els.canvasStage.addEventListener('pointerup', endDrag);
-    els.canvasStage.addEventListener('pointercancel', endDrag);
+    els.canvasStage.addEventListener('pointerup', endPointer);
+    els.canvasStage.addEventListener('pointercancel', endPointer);
     els.btnClearCrop.addEventListener('click', clearCrop);
 
     els.btnRotateLeft.addEventListener('click', () => {
@@ -1074,6 +1161,11 @@
     els.btnPrev.addEventListener('click', () => tts.prev());
     els.btnNext.addEventListener('click', () => tts.next());
     els.btnStop.addEventListener('click', () => tts.stop());
+
+    els.photoBtnPlayPause.addEventListener('click', () => tts.togglePlayPause());
+    els.photoBtnPrev.addEventListener('click', () => tts.prev());
+    els.photoBtnNext.addEventListener('click', () => tts.next());
+    els.photoBtnStop.addEventListener('click', () => tts.stop());
 
     const updateRate = (newRate) => {
       const clamped = Math.min(2.0, Math.max(0.5, Math.round(newRate * 10) / 10));
@@ -1152,6 +1244,11 @@
       if (e.key === 'Escape') {
         if (!els.focusModal.classList.contains('hidden')) closeFocus();
         if (!els.cameraModal.classList.contains('hidden')) closeCameraModal();
+        if (els.photoCard.classList.contains('is-fullscreen')) {
+          els.photoCard.classList.remove('is-fullscreen');
+          document.body.style.overflow = '';
+          els.btnPhotoFullscreen.textContent = '全螢幕';
+        }
       }
     });
   }

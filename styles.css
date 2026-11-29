@@ -524,6 +524,60 @@ textarea:focus-visible {
   margin-left: auto;
 }
 
+.photo-tts-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--paper-soft);
+  border: 1px solid var(--border);
+}
+
+.compact-tts-btn {
+  height: var(--ctrl-h-sub);
+  min-width: 34px;
+  padding: 0 8px;
+}
+
+.photo-tts-status {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 圖片區全螢幕模式（支援原生 Fullscreen API 與 iOS CSS 滿版備援） */
+.photo-card.is-fullscreen,
+.photo-card:fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  width: 100vw;
+  height: 100dvh;
+  margin: 0;
+  padding: max(10px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  background: var(--paper);
+}
+
+.photo-card.is-fullscreen .preview-zone,
+.photo-card:fullscreen .preview-zone {
+  min-height: 0;
+  flex: 1;
+}
+
+.photo-card.is-fullscreen .zoom-viewport,
+.photo-card:fullscreen .zoom-viewport {
+  height: 100%;
+  max-height: none;
+}
+
+.photo-card .photo-header-right .tool-btn {
+  height: var(--ctrl-h-sub);
+}
+
 .tts-inline-bar {
   display: flex;
   flex-direction: column;
