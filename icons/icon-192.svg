@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <rect width="192" height="192" rx="40" fill="#0d1117"/>
+  <rect x="14" y="14" width="164" height="164" rx="30" fill="none" stroke="#ffd400" stroke-width="6"/>
+  <path d="M44 64 V44 H64 M128 44 H148 V64 M44 128 V148 H64 M128 148 H148 V128" fill="none" stroke="#ffd400" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="96" y="114" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="68" fill="#ffffff">讀</text>
+</svg>
