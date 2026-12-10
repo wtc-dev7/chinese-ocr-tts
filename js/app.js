@@ -411,30 +411,41 @@
     els.centerProgressOverlay.classList.add('hidden');
   }
 
-  function updateSpotlightMarquee() {
-    const track = els.spotlightText.querySelector('.spotlight-track');
+  let marqueeSentenceIdx = -1;
+  let marqueeShift = 0;
+
+  function updateSpotlightMarquee(track, charStart, isPlaying) {
     if (!track) return;
     const containerW = els.spotlightText.clientWidth;
     const trackW = track.scrollWidth;
     if (!containerW || trackW <= containerW) {
+      marqueeShift = 0;
       track.style.transform = 'translateX(0px)';
       return;
     }
     const activeEl = track.querySelector('.spoken-highlight');
     if (!activeEl) {
-      track.style.transform = 'translateX(0px)';
+      if (!isPlaying && charStart === 0) {
+        marqueeShift = 0;
+        track.style.transform = 'translateX(0px)';
+      }
       return;
     }
     const activeCenter = activeEl.offsetLeft + activeEl.offsetWidth / 2;
     const halfBox = containerW / 2;
     const maxShift = Math.max(0, trackW - containerW);
-    const shift = Math.min(maxShift, Math.max(0, activeCenter - halfBox));
-    track.style.transform = `translateX(${-Math.round(shift)}px)`;
+    const targetShift = Math.min(maxShift, Math.max(0, Math.round(activeCenter - halfBox)));
+    if (targetShift !== marqueeShift) {
+      marqueeShift = targetShift;
+      track.style.transform = `translateX(${-marqueeShift}px)`;
+    }
   }
 
   function renderHighlightedState(sentenceIndex, charStart, charLength, isPlaying) {
     const total = state.sentences.length;
     if (total === 0) {
+      marqueeSentenceIdx = -1;
+      marqueeShift = 0;
       els.spotlightText.classList.add('is-placeholder');
       els.spotlightText.textContent = state.sourceImage
         ? (state.cropRect ? '已框選範圍，請點擊「掃描」開始辨識' : '已載入照片，可框選範圍或點擊「掃描」')
@@ -450,8 +461,27 @@
 
     els.spotlightText.classList.remove('is-placeholder');
     const spotlightHtml = buildRichSentenceHtml(currentChars, currentSentence, charStart, charLength, isPlaying, 'spoken-highlight');
-    els.spotlightText.innerHTML = `<span class="spotlight-track">${spotlightHtml}</span>`;
-    updateSpotlightMarquee();
+
+    let track = els.spotlightText.querySelector('.spotlight-track');
+    const isNewSentence = !track || marqueeSentenceIdx !== safeIdx;
+    if (!track) {
+      els.spotlightText.textContent = '';
+      track = document.createElement('span');
+      track.className = 'spotlight-track';
+      els.spotlightText.appendChild(track);
+    }
+    if (isNewSentence) {
+      marqueeSentenceIdx = safeIdx;
+      marqueeShift = 0;
+      track.style.transition = 'none';
+      track.style.transform = 'translateX(0px)';
+    }
+    track.innerHTML = spotlightHtml;
+    if (isNewSentence) {
+      void track.offsetWidth;
+      track.style.transition = '';
+    }
+    updateSpotlightMarquee(track, charStart, isPlaying);
     els.focusText.innerHTML = spotlightHtml;
     renderPhotoOverlay(safeIdx, charStart, charLength, isPlaying);
 
