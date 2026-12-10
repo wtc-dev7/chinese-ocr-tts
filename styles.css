@@ -250,7 +250,7 @@ button:disabled {
 }
 
 /* ==========================================================================
-   主畫面唯一懸浮的 4 個按鈕：拍照、播放控制、速度、設定
+   主畫面懸浮功能列：拍照、掃描、播放控制、速度、設定
    ========================================================================== */
 .floating-dock {
   position: fixed;
@@ -259,22 +259,22 @@ button:disabled {
   bottom: max(14px, env(safe-area-inset-bottom));
   z-index: 45;
   display: grid;
-  grid-template-columns: repeat(4, minmax(74px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(58px, 1fr));
+  gap: 6px;
   padding: 6px;
   background: rgba(255, 253, 248, 0.96);
   border: 2px solid var(--border-strong);
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.25);
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 20px);
 }
 
 .dock-btn {
   height: 54px;
-  padding: 4px 10px;
+  padding: 4px 6px;
   border: 1px solid var(--border);
   background: var(--paper-soft);
   color: var(--ink);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 800;
   display: flex;
   flex-direction: column;
@@ -290,6 +290,16 @@ button:disabled {
 .dock-btn.dock-accent {
   background: #f7ebe2;
   border-color: #e4bfa8;
+}
+
+.dock-btn.dock-scan {
+  background: #eef4ec;
+  border-color: #b7ceb2;
+  color: var(--primary-hover);
+}
+
+.dock-btn.dock-scan:hover:not(:disabled) {
+  background: #e1ece0;
 }
 
 .dock-btn.dock-primary {

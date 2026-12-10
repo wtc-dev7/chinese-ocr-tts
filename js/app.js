@@ -12,6 +12,8 @@
     offlineBadgeText: document.getElementById('offline-badge-text'),
 
     btnCamera: document.getElementById('btn-camera'),
+    btnDockScan: document.getElementById('btn-dock-scan'),
+    dockScanLabel: document.getElementById('dock-scan-label'),
     btnPlayPause: document.getElementById('btn-play-pause'),
     iconPlay: document.getElementById('icon-play'),
     iconPause: document.getElementById('icon-pause'),
@@ -396,7 +398,9 @@
     const total = state.sentences.length;
     if (total === 0) {
       els.spotlightText.classList.add('is-placeholder');
-      els.spotlightText.textContent = state.sourceImage ? '辨識後點擊「朗讀」即可開始' : '請拍照或於設定選擇圖片';
+      els.spotlightText.textContent = state.sourceImage
+        ? (state.cropRect ? '已框選範圍，請點擊「掃描」開始辨識' : '已載入照片，可框選範圍或點擊「掃描」')
+        : '請拍照或於設定選擇圖片';
       els.focusText.textContent = '尚未載入朗讀文字';
       renderPhotoOverlay(-1, 0, 0, false);
       return;
@@ -518,6 +522,7 @@
 
     renderSentenceList();
     updateCounter(0, state.sentences.length);
+    els.btnPlayPause.disabled = flatSentences.length === 0;
   }
 
   function applyManualEditedText(text) {
@@ -532,6 +537,7 @@
     state.activeHighlight = { sentenceIndex: 0, charStart: 0, charLength: 0 };
     renderSentenceList();
     updateCounter(0, state.sentences.length);
+    els.btnPlayPause.disabled = state.sentences.length === 0;
   }
 
   /* ========================================================================
@@ -580,15 +586,34 @@
     updateCropBoxUI();
   }
 
+  function syncScanButtons() {
+    const disabled = !state.sourceImage || state.isScanning;
+    els.btnScan.disabled = disabled;
+    els.btnScanLabel.textContent = state.isScanning ? '辨識中…' : (state.hasScanned ? '重新掃描' : '開始掃描');
+    if (els.btnDockScan) {
+      els.btnDockScan.disabled = disabled;
+      els.dockScanLabel.textContent = state.isScanning ? '辨識中…' : '掃描';
+    }
+  }
+
   function renderPreviewCanvas() {
     if (!state.sourceImage) {
       els.previewEmpty.classList.remove('hidden');
       els.previewWrap.classList.add('hidden');
       els.imageToolbar.classList.add('hidden');
-      els.btnScan.disabled = true;
-      els.btnPlayPause.disabled = true;
+      state.rawItems = [];
+      state.sentences = [];
+      state.sentenceChars = [];
+      state.fullText = '';
       state.hasScanned = false;
+      tts.stop();
+      tts.sentences = [];
+      tts.currentIndex = 0;
+      els.btnPlayPause.disabled = true;
+      syncScanButtons();
       clearCrop();
+      renderSentenceList();
+      updateCounter(0, 0);
       renderHighlightedState(0, 0, 0, false);
       return;
     }
@@ -616,8 +641,6 @@
     els.previewEmpty.classList.add('hidden');
     els.previewWrap.classList.remove('hidden');
     els.imageToolbar.classList.remove('hidden');
-    els.btnScan.disabled = state.isScanning;
-    els.btnPlayPause.disabled = false;
 
     const vw = Math.max(260, els.zoomViewport.clientWidth - 28);
     const vh = Math.max(260, els.zoomViewport.clientHeight - 165);
@@ -625,10 +648,21 @@
     state.baseDisplayWidth = Math.max(220, Math.min(vw, fitByHeight, outW));
     applyZoomUI(false);
 
+    state.rawItems = [];
+    state.sentences = [];
+    state.sentenceChars = [];
+    state.fullText = '';
     state.sentenceBBoxes = [];
     state.sentenceWordBoxes = [];
     state.hasScanned = false;
-    renderPhotoOverlay(-1, 0, 0, false);
+    tts.stop();
+    tts.sentences = [];
+    tts.currentIndex = 0;
+    els.btnPlayPause.disabled = true;
+    syncScanButtons();
+    renderSentenceList();
+    updateCounter(0, 0);
+    renderHighlightedState(0, 0, 0, false);
     updateCropBoxUI();
   }
 
@@ -647,7 +681,7 @@
       clearCrop();
       renderPreviewCanvas();
       closeSettingsDrawer();
-      runScan();
+      showToast('已載入圖片，可框選範圍或點擊「掃描」');
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -741,7 +775,7 @@
     clearCrop();
     renderPreviewCanvas();
     closeSettingsDrawer();
-    runScan();
+    showToast('已載入範例圖片，可框選範圍或點擊「掃描」');
   }
 
   /* ========================================================================
@@ -752,8 +786,7 @@
 
     tts.stop();
     state.isScanning = true;
-    els.btnScan.disabled = true;
-    els.btnScanLabel.textContent = '辨識中…';
+    syncScanButtons();
     els.ocrMiniStatus.textContent = '辨識中 0%';
     els.ocrMiniStatus.classList.remove('hidden');
     els.detectedBadge.classList.add('hidden');
@@ -791,8 +824,7 @@
       showToast(err.message || '辨識失敗');
     } finally {
       state.isScanning = false;
-      els.btnScan.disabled = !state.sourceImage;
-      els.btnScanLabel.textContent = '重新掃描';
+      syncScanButtons();
       els.ocrMiniStatus.classList.add('hidden');
     }
   }
@@ -858,7 +890,7 @@
     state.zoom = 1.0;
     clearCrop();
     renderPreviewCanvas();
-    runScan();
+    showToast('已拍攝照片，可框選範圍或點擊「掃描」');
   }
 
   /* ========================================================================
@@ -909,14 +941,13 @@
      事件綁定
      ======================================================================== */
   function bindEvents() {
-    // 4 個主畫面懸浮按鈕
+    // 主畫面懸浮功能列：拍照、掃描、播放控制、速度、設定
     els.btnCamera.addEventListener('click', openCameraModal);
+    if (els.btnDockScan) {
+      els.btnDockScan.addEventListener('click', () => runScan());
+    }
 
     els.btnPlayPause.addEventListener('click', () => {
-      if (!state.hasScanned && state.sourceImage && !state.isScanning) {
-        runScan(true);
-        return;
-      }
       tts.togglePlayPause();
     });
 
@@ -1166,8 +1197,10 @@
           lastTapTime = 0;
           lastTapPos = null;
           clearCrop();
-          showToast('已取消框選範圍');
-          runScan();
+          if (state.sentences.length === 0) {
+            renderHighlightedState(0, 0, 0, false);
+          }
+          showToast('已取消框選範圍，請點擊「掃描」');
           return;
         }
 
@@ -1187,7 +1220,10 @@
         if (!state.cropRect || state.cropRect.w < 0.03 || state.cropRect.h < 0.03) {
           clearCrop();
         } else {
-          runScan();
+          if (state.sentences.length === 0) {
+            renderHighlightedState(0, 0, 0, false);
+          }
+          showToast('已框選範圍，請點擊「掃描」開始辨識');
         }
       }
     };
@@ -1198,7 +1234,10 @@
     els.btnClearCrop.addEventListener('click', () => {
       clearCrop();
       closeSettingsDrawer();
-      runScan();
+      if (state.sentences.length === 0) {
+        renderHighlightedState(0, 0, 0, false);
+      }
+      showToast('已取消框選範圍，請點擊「掃描」');
     });
     els.btnZoomIn.addEventListener('click', () => {
       state.zoom += 0.2;
@@ -1223,13 +1262,11 @@
       state.rotation = (state.rotation + 270) % 360;
       clearCrop();
       renderPreviewCanvas();
-      runScan();
     });
     els.btnRotateRight.addEventListener('click', () => {
       state.rotation = (state.rotation + 90) % 360;
       clearCrop();
       renderPreviewCanvas();
-      runScan();
     });
     els.btnClearImage.addEventListener('click', () => {
       state.sourceImage = null;

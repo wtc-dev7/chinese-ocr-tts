@@ -44,7 +44,7 @@
       </div>
     </div>
 
-    <!-- 主畫面唯一懸浮的 4 個按鈕：拍照、播放控制、速度、設定 -->
+    <!-- 主畫面懸浮功能列：拍照、掃描、播放控制、速度、設定 -->
     <nav class="floating-dock" aria-label="主功能控制">
       <button id="btn-camera" class="dock-btn dock-accent" type="button" aria-label="拍照">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -52,6 +52,14 @@
           <circle cx="12" cy="13" r="4"/>
         </svg>
         <span>拍照</span>
+      </button>
+
+      <button id="btn-dock-scan" class="dock-btn dock-scan" type="button" disabled aria-label="掃描辨識文字">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+          <line x1="7" y1="12" x2="17" y2="12"/>
+        </svg>
+        <span id="dock-scan-label">掃描</span>
       </button>
 
       <button id="btn-play-pause" class="dock-btn dock-primary" type="button" disabled aria-label="開始朗讀">
@@ -312,12 +320,12 @@
 
   <script src="./vendor/tesseract/tesseract.min.js"></script>
   <script src="./vendor/paddleocr/ort/ort.min.js"></script>
-  <script src="./js/layout-analyzer.js?v=28"></script>
-  <script src="./js/s2t.js?v=28"></script>
-  <script src="./js/proofreader.js?v=28"></script>
-  <script src="./js/paddle-ocr.js?v=28"></script>
-  <script src="./js/ocr-engine.js?v=28"></script>
-  <script src="./js/tts-engine.js?v=28"></script>
-  <script src="./js/app.js?v=28"></script>
+  <script src="./js/layout-analyzer.js?v=29"></script>
+  <script src="./js/s2t.js?v=29"></script>
+  <script src="./js/proofreader.js?v=29"></script>
+  <script src="./js/paddle-ocr.js?v=29"></script>
+  <script src="./js/ocr-engine.js?v=29"></script>
+  <script src="./js/tts-engine.js?v=29"></script>
+  <script src="./js/app.js?v=29"></script>
 </body>
 </html>
