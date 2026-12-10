@@ -486,6 +486,7 @@
       direction = 'auto',
       model = 'rapidocr_v6_exam',
       examEnhance = true,
+      curveTolerance = false,
       cropRect = null,
       onProgress = null
     } = options;
@@ -498,6 +499,7 @@
         variant: model,
         direction,
         examEnhance,
+        curveTolerance,
         onProgress
       });
       const items = pRes.orientation === 'vertical'
@@ -533,10 +535,13 @@
     }
 
     const paperBoost = model === 'chi_tra_paper' || examEnhance;
-    const deskew = model === 'chi_tra_paper' || examEnhance;
+    const deskew = model === 'chi_tra_paper' || examEnhance || curveTolerance;
     const highRes = model === 'chi_tra_paper' || model === 'chi_tra+eng';
     const psm = model === 'chi_tra_paper' ? '6' : '3';
     const tessLang = model === 'chi_tra_paper' ? 'chi_tra+eng' : model;
+    const ocrInputCanvas = (curveTolerance && global.LayoutAnalyzer && global.LayoutAnalyzer.dewarpCurvedCanvas)
+      ? global.LayoutAnalyzer.dewarpCurvedCanvas(global.LayoutAnalyzer.deskewCanvas(sourceCanvas, 20))
+      : sourceCanvas;
 
     if (onProgress) onProgress('正在分析圖片版面（直書／橫書）…', 5);
 
@@ -544,7 +549,7 @@
     let layoutInfo = null;
 
     if (direction === 'auto') {
-      layoutInfo = global.LayoutAnalyzer.detectTextOrientation(sourceCanvas);
+      layoutInfo = global.LayoutAnalyzer.detectTextOrientation(ocrInputCanvas);
       chosenDirection = layoutInfo.orientation;
     }
 
@@ -552,18 +557,18 @@
 
     let result;
     if (direction === 'horizontal') {
-      result = await recognizeHorizontal(worker, sourceCanvas, { highRes, paperBoost, deskew, psm });
+      result = await recognizeHorizontal(worker, ocrInputCanvas, { highRes, paperBoost, deskew, psm });
     } else if (direction === 'vertical') {
-      result = await recognizeVertical(worker, sourceCanvas, { highRes, paperBoost, deskew });
+      result = await recognizeVertical(worker, ocrInputCanvas, { highRes, paperBoost, deskew });
     } else {
       if (layoutInfo && layoutInfo.confidence >= 0.35) {
         result = chosenDirection === 'vertical'
-          ? await recognizeVertical(worker, sourceCanvas, { highRes, paperBoost, deskew })
-          : await recognizeHorizontal(worker, sourceCanvas, { highRes, paperBoost, deskew, psm });
+          ? await recognizeVertical(worker, ocrInputCanvas, { highRes, paperBoost, deskew })
+          : await recognizeHorizontal(worker, ocrInputCanvas, { highRes, paperBoost, deskew, psm });
       } else {
         if (onProgress) onProgress('正在交叉比對橫書與直書辨識結果…', 30);
-        const hRes = await recognizeHorizontal(worker, sourceCanvas, { highRes, paperBoost, deskew, psm });
-        const vRes = await recognizeVertical(worker, sourceCanvas, { highRes, paperBoost, deskew });
+        const hRes = await recognizeHorizontal(worker, ocrInputCanvas, { highRes, paperBoost, deskew, psm });
+        const vRes = await recognizeVertical(worker, ocrInputCanvas, { highRes, paperBoost, deskew });
         result = scoreResult(vRes) > scoreResult(hRes) + 4 ? vRes : hRes;
       }
     }

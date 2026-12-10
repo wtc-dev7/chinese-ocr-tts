@@ -20,6 +20,7 @@
     playLabel: document.getElementById('play-label'),
     btnSpeedCycle: document.getElementById('btn-speed-cycle'),
     speedValue: document.getElementById('speed-value'),
+    btnGuide: document.getElementById('btn-guide'),
     btnSettings: document.getElementById('btn-settings'),
 
     settingsDrawer: document.getElementById('settings-drawer'),
@@ -51,6 +52,7 @@
     chkExamEnhance: document.getElementById('chk-exam-enhance'),
     chkAutocorrect: document.getElementById('chk-autocorrect'),
     chkShowBoxes: document.getElementById('chk-show-boxes'),
+    chkCurveTolerance: document.getElementById('chk-curve-tolerance'),
     highlightAlphaSlider: document.getElementById('highlight-alpha-slider'),
     highlightAlphaVal: document.getElementById('highlight-alpha-val'),
 
@@ -114,6 +116,17 @@
     focusFontDown: document.getElementById('focus-font-down'),
     focusFontUp: document.getElementById('focus-font-up'),
 
+    guideModal: document.getElementById('guide-modal'),
+    guideBackdrop: document.getElementById('guide-backdrop'),
+    btnGuideClose: document.getElementById('btn-guide-close'),
+    guidePageIndicator: document.getElementById('guide-page-indicator'),
+    guideStepBadge: document.getElementById('guide-step-badge'),
+    guideCardTitle: document.getElementById('guide-card-title'),
+    guideCardText: document.getElementById('guide-card-text'),
+    guideCardTip: document.getElementById('guide-card-tip'),
+    btnGuidePrev: document.getElementById('btn-guide-prev'),
+    btnGuideNext: document.getElementById('btn-guide-next'),
+
     toast: document.getElementById('toast')
   };
 
@@ -127,6 +140,7 @@
     examEnhance: true,
     autocorrect: true,
     showBoxes: true,
+    curveTolerance: false,
     highlightAlpha: 0.5,
     isScanning: false,
     hasScanned: false,
@@ -171,6 +185,7 @@
       if (typeof saved.examEnhance === 'boolean') state.examEnhance = saved.examEnhance;
       if (typeof saved.autocorrect === 'boolean') state.autocorrect = saved.autocorrect;
       if (typeof saved.showBoxes === 'boolean') state.showBoxes = saved.showBoxes;
+      if (typeof saved.curveTolerance === 'boolean') state.curveTolerance = saved.curveTolerance;
       if (typeof saved.highlightAlpha === 'number') state.highlightAlpha = saved.highlightAlpha;
       if (typeof saved.model === 'string') {
         const hasOption = Array.from(els.selectLang.options).some((o) => o.value === saved.model);
@@ -181,6 +196,7 @@
     els.chkExamEnhance.checked = state.examEnhance;
     els.chkAutocorrect.checked = state.autocorrect;
     els.chkShowBoxes.checked = state.showBoxes;
+    if (els.chkCurveTolerance) els.chkCurveTolerance.checked = state.curveTolerance;
     els.highlightAlphaSlider.value = String(state.highlightAlpha);
     els.highlightAlphaVal.textContent = `${Math.round(state.highlightAlpha * 100)}%`;
 
@@ -196,6 +212,7 @@
         examEnhance: state.examEnhance,
         autocorrect: state.autocorrect,
         showBoxes: state.showBoxes,
+        curveTolerance: state.curveTolerance,
         highlightAlpha: state.highlightAlpha,
         model: els.selectLang.value
       }));
@@ -861,6 +878,8 @@
     syncScanButtons();
     showCenterProgress('正在準備辨識…', 5);
     els.detectedBadge.classList.add('hidden');
+    // 讓瀏覽器先繪製畫面中央的轉圈圈與進度條，避免第二次掃描因同步運算過快而看不到提示
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)));
 
     try {
       const targetCanvas = state.cropRect
@@ -871,6 +890,7 @@
         model: els.selectLang.value,
         direction: state.direction,
         examEnhance: state.examEnhance,
+        curveTolerance: state.curveTolerance,
         cropRect: state.cropRect,
         onProgress: (text, pct) => {
           showCenterProgress(text || '正在離線辨識文字…', pct);
@@ -1380,6 +1400,85 @@
         tts.isPlaying
       );
     });
+    if (els.chkCurveTolerance) {
+      els.chkCurveTolerance.addEventListener('change', () => {
+        state.curveTolerance = els.chkCurveTolerance.checked;
+        savePrefs();
+      });
+    }
+
+    // 操作說明字卡
+    const GUIDE_CARDS = [
+      {
+        title: '拍照或選取圖片',
+        text: '點擊下方「拍照」可開啟相機，取景畫面左上角與右下角皆有快門鍵，並附對齊方格線；也可從「設定 → 選取圖片」匯入作業照片或測試範例。',
+        tip: '小提示：拍照時盡量讓考卷文字保持清晰與光線均勻，辨識會更準確。'
+      },
+      {
+        title: '手勢縮放與框選範圍（選用）',
+        text: '雙指捏合可放大或縮小圖片，單指直接拖曳可移動畫面；若只想唸某一題，請「單指長按約 0.4 秒後再拖曳」框選該區域。',
+        tip: '小提示：單指快速點兩下即可取消框選範圍，恢復為整張照片。'
+      },
+      {
+        title: '點擊「掃描」開始辨識',
+        text: '確認畫面或框選範圍後，點擊下方「掃描」按鈕才會開始離線辨識文字；辨識期間畫面中央會出現轉圈進度提示。',
+        tip: '小提示：辨識完成後，直接單指輕點照片上的文字框就能從該句開始朗讀。'
+      },
+      {
+        title: '朗讀控制與語速調整',
+        text: '點擊「朗讀」可切換開始／暫停，畫面上方會以高對比跑馬燈顯示正在唸的句子；點擊「速度」可循環切換 1.0x → 0.7x → 1.2x。',
+        tip: '小提示：長句子在唸到文字框中間後會自動向左滑動，方便跟讀每個字。'
+      },
+      {
+        title: '進階設定與歪斜容錯',
+        text: '點擊「設定」可切換離線模型、直書／橫書排版、調整螢光筆透明度、手動修正文字，或開啟「歪斜／彎曲容錯（實驗）」處理不平整的紙張。',
+        tip: '小提示：遇到歪斜或略微彎曲的書頁時，開啟實驗容錯後再重新掃描即可改善。'
+      }
+    ];
+    let guideIndex = 0;
+
+    function renderGuideCard() {
+      const card = GUIDE_CARDS[guideIndex];
+      els.guidePageIndicator.textContent = `${guideIndex + 1} / ${GUIDE_CARDS.length}`;
+      els.guideStepBadge.textContent = `步驟 ${guideIndex + 1}`;
+      els.guideCardTitle.textContent = card.title;
+      els.guideCardText.textContent = card.text;
+      els.guideCardTip.textContent = card.tip;
+      els.btnGuidePrev.disabled = guideIndex === 0;
+      els.btnGuideNext.textContent = guideIndex === GUIDE_CARDS.length - 1 ? '完成' : '下一頁';
+    }
+
+    function openGuideModal() {
+      guideIndex = 0;
+      renderGuideCard();
+      els.guideModal.classList.remove('hidden');
+    }
+
+    function closeGuideModal() {
+      els.guideModal.classList.add('hidden');
+    }
+
+    if (els.btnGuide) els.btnGuide.addEventListener('click', openGuideModal);
+    if (els.btnGuideClose) els.btnGuideClose.addEventListener('click', closeGuideModal);
+    if (els.guideBackdrop) els.guideBackdrop.addEventListener('click', closeGuideModal);
+    if (els.btnGuidePrev) {
+      els.btnGuidePrev.addEventListener('click', () => {
+        if (guideIndex > 0) {
+          guideIndex -= 1;
+          renderGuideCard();
+        }
+      });
+    }
+    if (els.btnGuideNext) {
+      els.btnGuideNext.addEventListener('click', () => {
+        if (guideIndex < GUIDE_CARDS.length - 1) {
+          guideIndex += 1;
+          renderGuideCard();
+        } else {
+          closeGuideModal();
+        }
+      });
+    }
     els.highlightAlphaSlider.addEventListener('input', (e) => {
       state.highlightAlpha = Number(e.target.value);
       els.highlightAlphaVal.textContent = `${Math.round(state.highlightAlpha * 100)}%`;

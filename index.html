@@ -84,6 +84,15 @@
         <span>速度</span>
       </button>
 
+      <button id="btn-guide" class="dock-btn" type="button" aria-label="操作說明字卡">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+        <span>說明</span>
+      </button>
+
       <button id="btn-settings" class="dock-btn" type="button" aria-label="開啟設定">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <circle cx="12" cy="12" r="3"/>
@@ -190,6 +199,10 @@
             <label class="inline-check" for="chk-show-boxes">
               <input id="chk-show-boxes" type="checkbox" checked />
               <span>顯示辨識框</span>
+            </label>
+            <label class="inline-check" for="chk-curve-tolerance">
+              <input id="chk-curve-tolerance" type="checkbox" />
+              <span>歪斜／彎曲容錯（實驗）</span>
             </label>
           </div>
 
@@ -327,16 +340,38 @@
     </div>
   </div>
 
+  <!-- 操作說明字卡視窗 -->
+  <div id="guide-modal" class="guide-modal hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div id="guide-backdrop" class="guide-backdrop"></div>
+    <div class="guide-card">
+      <div class="guide-header">
+        <span id="guide-modal-title" class="guide-header-title">操作說明</span>
+        <span id="guide-page-indicator" class="guide-page-indicator">1 / 5</span>
+        <button id="btn-guide-close" class="ghost-btn" type="button">關閉</button>
+      </div>
+      <div class="guide-body">
+        <span id="guide-step-badge" class="guide-step-badge">步驟 1</span>
+        <h3 id="guide-card-title" class="guide-card-title">拍照或選取圖片</h3>
+        <p id="guide-card-text" class="guide-card-text"></p>
+        <p id="guide-card-tip" class="guide-card-tip"></p>
+      </div>
+      <div class="guide-footer">
+        <button id="btn-guide-prev" class="ghost-btn" type="button" disabled>上一頁</button>
+        <button id="btn-guide-next" class="primary-cta" type="button">下一頁</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="./vendor/tesseract/tesseract.min.js"></script>
   <script src="./vendor/paddleocr/ort/ort.min.js"></script>
-  <script src="./js/layout-analyzer.js?v=31"></script>
-  <script src="./js/s2t.js?v=31"></script>
-  <script src="./js/proofreader.js?v=31"></script>
-  <script src="./js/paddle-ocr.js?v=31"></script>
-  <script src="./js/ocr-engine.js?v=31"></script>
-  <script src="./js/tts-engine.js?v=31"></script>
-  <script src="./js/app.js?v=31"></script>
+  <script src="./js/layout-analyzer.js?v=32"></script>
+  <script src="./js/s2t.js?v=32"></script>
+  <script src="./js/proofreader.js?v=32"></script>
+  <script src="./js/paddle-ocr.js?v=32"></script>
+  <script src="./js/ocr-engine.js?v=32"></script>
+  <script src="./js/tts-engine.js?v=32"></script>
+  <script src="./js/app.js?v=32"></script>
 </body>
 </html>

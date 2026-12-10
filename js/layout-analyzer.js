@@ -292,9 +292,9 @@
   }
 
   /**
-   * 偵測並自動校正歪斜角度（-12° ~ +12°）
+   * 偵測並自動校正歪斜角度（預設 -12° ~ +12°，可傳入 maxAngle 擴大容錯範圍）
    */
-  function deskewCanvas(sourceCanvas) {
+  function deskewCanvas(sourceCanvas, maxAngle = 12) {
     const bin = binarizeCanvas(sourceCanvas, 420);
     const { width, height, mask, inkCount } = bin;
     if (inkCount < 50) return sourceCanvas;
@@ -331,7 +331,7 @@
 
     let bestAngle = 0;
     let bestScore = scoreAngle(0);
-    for (let a = -12; a <= 12; a += 2) {
+    for (let a = -maxAngle; a <= maxAngle; a += 2) {
       if (a === 0) continue;
       const s = scoreAngle(a);
       if (s > bestScore) {
@@ -359,6 +359,71 @@
     ctx.translate(out.width / 2, out.height / 2);
     ctx.rotate(rad);
     ctx.drawImage(sourceCanvas, -sourceCanvas.width / 2, -sourceCanvas.height / 2);
+    return out;
+  }
+
+  /**
+   * 進階實驗功能：針對書頁弧度或考卷波浪彎曲進行分條垂直對齊拉平
+   */
+  function dewarpCurvedCanvas(sourceCanvas) {
+    const bin = binarizeCanvas(sourceCanvas, 420);
+    const { width, height, mask, inkCount } = bin;
+    if (inkCount < 80 || width < 60 || height < 40) return sourceCanvas;
+
+    const strips = 12;
+    const stripW = Math.max(4, Math.floor(width / strips));
+    const centroids = new Array(strips).fill(null);
+
+    for (let s = 0; s < strips; s++) {
+      const x0 = s * stripW;
+      const x1 = s === strips - 1 ? width : (s + 1) * stripW;
+      let sumY = 0;
+      let cnt = 0;
+      for (let y = 0; y < height; y += 2) {
+        const rowOff = y * width;
+        for (let x = x0; x < x1; x += 2) {
+          if (mask[rowOff + x]) {
+            sumY += y;
+            cnt++;
+          }
+        }
+      }
+      if (cnt >= 8) centroids[s] = sumY / cnt;
+    }
+
+    const valid = centroids.filter((v) => v !== null);
+    if (valid.length < 4) return sourceCanvas;
+    const sorted = valid.slice().sort((a, b) => a - b);
+    const medianY = sorted[Math.floor(sorted.length / 2)];
+
+    const scaleY = sourceCanvas.height / height;
+    const maxShift = Math.min(28, Math.round(sourceCanvas.height * 0.035));
+    const shifts = centroids.map((c) => {
+      if (c === null) return 0;
+      const raw = (medianY - c) * scaleY * 0.65;
+      return Math.max(-maxShift, Math.min(maxShift, raw));
+    });
+
+    // 平滑相鄰條帶位移，避免階梯斷層
+    const smoothed = shifts.map((v, i) => {
+      const prev = i > 0 ? shifts[i - 1] : v;
+      const next = i < shifts.length - 1 ? shifts[i + 1] : v;
+      return Math.round((prev + v * 2 + next) / 4);
+    });
+
+    if (smoothed.every((v) => Math.abs(v) < 2)) return sourceCanvas;
+
+    const out = createCanvas(sourceCanvas.width, sourceCanvas.height);
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, out.width, out.height);
+
+    const srcStripW = sourceCanvas.width / strips;
+    for (let s = 0; s < strips; s++) {
+      const sx = Math.floor(s * srcStripW);
+      const sw = s === strips - 1 ? sourceCanvas.width - sx : Math.ceil(srcStripW);
+      ctx.drawImage(sourceCanvas, sx, 0, sw, sourceCanvas.height, sx, smoothed[s], sw, sourceCanvas.height);
+    }
     return out;
   }
 
@@ -932,6 +997,7 @@
     cropCanvas,
     tryPerspectiveFlatten,
     deskewCanvas,
+    dewarpCurvedCanvas,
     removeIlluminationShadows,
     estimateCharGridScale,
     preprocessForOCR,
