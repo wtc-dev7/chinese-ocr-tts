@@ -25,7 +25,11 @@
       this._speakToken = 0;
       this._boundaryFired = false;
       this._fallbackTimer = null;
-      this._keepAliveTimer = null;
+      this._watchdogTimer = null;
+      this._chunkGapTimer = null;
+      this._currentUtterance = null;
+      this._chunks = [];
+      this._chunkIndex = 0;
 
       this._initVoices();
     }
@@ -167,6 +171,106 @@
       this.playIndex(this.currentIndex);
     }
 
+    static _normalizeSpoken(text) {
+      return text
+        .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$2分之$1')
+        .replace(/\\sqrt\{([^{}]+)\}/g, '根號$1')
+        .replace(/√(\w+)/g, '根號$1')
+        .replace(/×/g, '乘以')
+        .replace(/÷/g, '除以')
+        .replace(/²/g, '平方')
+        .replace(/³/g, '立方');
+    }
+
+    /**
+     * 使用瀏覽器內建 Intl.Segmenter 進行中文詞彙斷詞，避免在二字／多字詞中間硬切
+     */
+    static _segmentWords(text) {
+      if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+        try {
+          const segmenter = new Intl.Segmenter('zh-TW', { granularity: 'word' });
+          const segments = [];
+          for (const item of segmenter.segment(text)) {
+            if (item.segment) segments.push(item.segment);
+          }
+          if (segments.length > 0) return segments;
+        } catch (_) {}
+      }
+      return Array.from(text);
+    }
+
+    /**
+     * 將單句依自然詞界切分為 ≤28 字的片段送入 Web Speech API：
+     * 1. 絕不切在二字／多字語詞中間
+     * 2. 優先在標點符號或語氣助詞／連接詞邊界斷開，聽起來更自然
+     */
+    static _buildChunks(text) {
+      const MAX_CHUNK = 28;
+      const MIN_PREFER_BREAK = 12;
+      if (text.length <= MAX_CHUNK) {
+        return [{ origStart: 0, origLen: text.length, spoken: TtsEngine._normalizeSpoken(text) }];
+      }
+
+      const words = TtsEngine._segmentWords(text);
+      const chunks = [];
+      let buf = '';
+      let bufStart = 0;
+      let cursor = 0;
+      let lastPunctIdx = -1;
+      let lastGoodBreakIdx = -1;
+      const punctRe = /[，、,；;：:。！？!?]$/;
+      const softBreakWords = new Set(['的', '了', '在', '是', '和', '與', '或', '而', '但', '卻', '就', '都', '也', '把', '被', '讓', '給', '為', '對', '從', '到', '因為', '所以', '如果', '但是', '而且', '以及']);
+
+      const pushChunk = (str, start) => {
+        if (!str) return;
+        chunks.push({
+          origStart: start,
+          origLen: str.length,
+          spoken: TtsEngine._normalizeSpoken(str)
+        });
+      };
+
+      for (let i = 0; i < words.length; i++) {
+        const w = words[i];
+        if (buf.length > 0 && buf.length + w.length > MAX_CHUNK) {
+          let splitAt = -1;
+          if (lastPunctIdx >= MIN_PREFER_BREAK) {
+            splitAt = lastPunctIdx;
+          } else if (lastGoodBreakIdx >= MIN_PREFER_BREAK) {
+            splitAt = lastGoodBreakIdx;
+          }
+
+          if (splitAt > 0 && splitAt < buf.length) {
+            const head = buf.slice(0, splitAt);
+            const tail = buf.slice(splitAt);
+            pushChunk(head, bufStart);
+            bufStart += head.length;
+            buf = tail + w;
+          } else {
+            pushChunk(buf, bufStart);
+            bufStart = cursor;
+            buf = w;
+          }
+          lastPunctIdx = -1;
+          lastGoodBreakIdx = -1;
+        } else {
+          buf += w;
+        }
+
+        cursor += w.length;
+        if (punctRe.test(buf)) {
+          lastPunctIdx = buf.length;
+        } else if (softBreakWords.has(w) || /\s$/.test(w)) {
+          lastGoodBreakIdx = buf.length;
+        }
+      }
+
+      if (buf.length > 0) {
+        pushChunk(buf, bufStart);
+      }
+      return chunks;
+    }
+
     playIndex(index) {
       if (!this.isSupported() || this.sentences.length === 0) return;
       const safeIndex = Math.max(0, Math.min(this.sentences.length - 1, index));
@@ -182,22 +286,29 @@
       this.currentIndex = safeIndex;
       this.isPlaying = true;
       this.isPaused = false;
-      this._boundaryFired = false;
 
       const text = this.sentences[safeIndex];
-      // 將標準 LaTeX 分數與數學符號轉為自然中文口語供朗讀（如 \frac{1}{2} -> 2分之1）
-      const spokenText = text
-        .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$2分之$1')
-        .replace(/\\sqrt\{([^{}]+)\}/g, '根號$1')
-        .replace(/√(\w+)/g, '根號$1')
-        .replace(/×/g, '乘以')
-        .replace(/÷/g, '除以')
-        .replace(/²/g, '平方')
-        .replace(/³/g, '立方');
+      this._chunks = TtsEngine._buildChunks(text);
+      this._chunkIndex = 0;
 
-      const utterance = new SpeechSynthesisUtterance(spokenText);
+      this._emitState();
+      this._emitProgress(safeIndex, 0, Math.min(2, text.length));
+      this._speakChunk(token, safeIndex, 0);
+    }
+
+    _speakChunk(token, sentenceIndex, chunkIndex) {
+      if (token !== this._speakToken || !this.isPlaying) return;
+      const chunk = this._chunks[chunkIndex];
+      if (!chunk) return;
+
+      this._clearTimers();
+      this._chunkIndex = chunkIndex;
+      this._boundaryFired = false;
+
+      const utterance = new SpeechSynthesisUtterance(chunk.spoken);
       utterance.rate = this.rate;
       utterance.lang = 'zh-TW';
+      this._currentUtterance = utterance;
 
       const voice = this.voices.find((v) => v.voiceURI === this.selectedVoiceURI);
       if (voice) {
@@ -205,29 +316,25 @@
         utterance.lang = voice.lang || 'zh-TW';
       }
 
-      utterance.onstart = () => {
-        if (token !== this._speakToken) return;
-        this._emitProgress(safeIndex, 0, Math.min(2, text.length));
-        this._startFallbackHighlight(token, safeIndex, text);
-        this._startKeepAlive();
-      };
-
-      utterance.onboundary = (event) => {
-        if (token !== this._speakToken) return;
-        this._boundaryFired = true;
-        this._clearFallbackTimer();
-        const start = typeof event.charIndex === 'number' ? event.charIndex : 0;
-        const len = typeof event.charLength === 'number' && event.charLength > 0
-          ? event.charLength
-          : Math.min(3, Math.max(1, text.length - start));
-        this._emitProgress(safeIndex, start, len);
-      };
-
-      utterance.onend = () => {
-        if (token !== this._speakToken) return;
+      let finished = false;
+      const finishChunk = () => {
+        if (finished || token !== this._speakToken || this.isPaused || !this.isPlaying) return;
+        finished = true;
         this._clearTimers();
-        if (safeIndex + 1 < this.sentences.length) {
-          this.playIndex(safeIndex + 1);
+        this._currentUtterance = null;
+        if (chunkIndex + 1 < this._chunks.length) {
+          // 保留短暫呼吸間隔，避免語音引擎在段落銜接時吞掉下段開頭或上段結尾的字
+          this._chunkGapTimer = setTimeout(() => {
+            this._chunkGapTimer = null;
+            if (token !== this._speakToken || this.isPaused || !this.isPlaying) return;
+            this._speakChunk(token, sentenceIndex, chunkIndex + 1);
+          }, 70);
+        } else if (sentenceIndex + 1 < this.sentences.length) {
+          this._chunkGapTimer = setTimeout(() => {
+            this._chunkGapTimer = null;
+            if (token !== this._speakToken || this.isPaused || !this.isPlaying) return;
+            this.playIndex(sentenceIndex + 1);
+          }, 90);
         } else {
           this.isPlaying = false;
           this.isPaused = false;
@@ -236,6 +343,26 @@
         }
       };
 
+      utterance.onstart = () => {
+        if (token !== this._speakToken) return;
+        this._emitProgress(sentenceIndex, chunk.origStart, Math.min(2, chunk.origLen));
+        this._startFallbackHighlight(token, sentenceIndex, chunk.origStart, chunk.origLen);
+        this._startWatchdog(token, chunk.spoken.length, finishChunk, false);
+      };
+
+      utterance.onboundary = (event) => {
+        if (token !== this._speakToken) return;
+        this._boundaryFired = true;
+        this._clearFallbackTimer();
+        const localStart = typeof event.charIndex === 'number' ? Math.min(chunk.origLen - 1, event.charIndex) : 0;
+        const len = typeof event.charLength === 'number' && event.charLength > 0
+          ? event.charLength
+          : Math.min(3, Math.max(1, chunk.origLen - localStart));
+        this._emitProgress(sentenceIndex, chunk.origStart + localStart, len);
+      };
+
+      utterance.onend = finishChunk;
+
       utterance.onerror = (err) => {
         if (token !== this._speakToken) return;
         // 'interrupted' 與 'canceled' 屬於手動切換句子或調整語速時的正常中斷
@@ -243,6 +370,7 @@
           return;
         }
         this._clearTimers();
+        this._currentUtterance = null;
         this.isPlaying = false;
         this.isPaused = false;
         this._emitState();
@@ -251,8 +379,8 @@
         }
       };
 
-      this._emitState();
-      this._emitProgress(safeIndex, 0, Math.min(2, text.length));
+      // 先設定較寬鬆的啟動逾時，onstart 觸發後再依實際字數計算朗讀上限，避免提早切斷尾音
+      this._startWatchdog(token, chunk.spoken.length, finishChunk, true);
       this.synth.speak(utterance);
     }
 
@@ -272,10 +400,13 @@
       try {
         this.synth.resume();
       } catch (_) {
-        this.playIndex(this.currentIndex);
+        this._speakChunk(this._speakToken, this.currentIndex, this._chunkIndex);
+        this._emitState();
         return;
       }
-      this._startKeepAlive();
+      if (!this.synth.speaking) {
+        this._speakChunk(this._speakToken, this.currentIndex, this._chunkIndex);
+      }
       this._emitState();
     }
 
@@ -317,10 +448,9 @@
     /**
      * 部分行動瀏覽器朗讀中文時不會觸發 onboundary，使用依語速校準的平滑進度估算作為備援
      */
-    _startFallbackHighlight(token, sentenceIndex, text) {
+    _startFallbackHighlight(token, sentenceIndex, origStart, origLen) {
       this._clearFallbackTimer();
-      const totalChars = text.length;
-      if (totalChars <= 1) return;
+      if (origLen <= 1) return;
 
       const msPerChar = 235 / this.rate;
       const startTime = performance.now();
@@ -331,9 +461,9 @@
           return;
         }
         const elapsed = performance.now() - startTime;
-        const charIdx = Math.min(totalChars - 1, Math.floor(elapsed / msPerChar));
-        const chunkLen = Math.min(3, totalChars - charIdx);
-        this._emitProgress(sentenceIndex, charIdx, chunkLen);
+        const localIdx = Math.min(origLen - 1, Math.floor(elapsed / msPerChar));
+        const chunkLen = Math.min(3, origLen - localIdx);
+        this._emitProgress(sentenceIndex, origStart + localIdx, chunkLen);
       }, 120);
     }
 
@@ -345,26 +475,31 @@
     }
 
     /**
-     * 避免部分桌面／Android Chrome 超過 15 秒自動暫停 speechSynthesis
+     * 若瀏覽器語音引擎未觸發 onend（例如部分 iOS/Android 裝置），於合理超時後自動接續下一段，避免卡死
      */
-    _startKeepAlive() {
-      if (this._keepAliveTimer) clearInterval(this._keepAliveTimer);
-      this._keepAliveTimer = setInterval(() => {
-        if (!this.synth || !this.isPlaying || this.isPaused) return;
-        if (this.synth.speaking && !this.synth.paused) {
-          try {
-            this.synth.pause();
-            this.synth.resume();
-          } catch (_) {}
-        }
-      }, 11000);
+    _startWatchdog(token, spokenLen, onTimeout, isStartup = false) {
+      if (this._watchdogTimer) clearTimeout(this._watchdogTimer);
+      const expectedMs = isStartup
+        ? Math.max(8500, (spokenLen * (380 / this.rate)) + 8000)
+        : Math.max(4500, (spokenLen * (380 / this.rate)) + 6500);
+      this._watchdogTimer = setTimeout(() => {
+        if (token !== this._speakToken || this.isPaused || !this.isPlaying) return;
+        try {
+          this.synth.cancel();
+        } catch (_) {}
+        onTimeout();
+      }, expectedMs);
     }
 
     _clearTimers() {
       this._clearFallbackTimer();
-      if (this._keepAliveTimer) {
-        clearInterval(this._keepAliveTimer);
-        this._keepAliveTimer = null;
+      if (this._watchdogTimer) {
+        clearTimeout(this._watchdogTimer);
+        this._watchdogTimer = null;
+      }
+      if (this._chunkGapTimer) {
+        clearTimeout(this._chunkGapTimer);
+        this._chunkGapTimer = null;
       }
     }
 
