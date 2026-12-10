@@ -109,29 +109,96 @@ button:disabled {
 }
 
 .spotlight-line {
+  position: relative;
   flex: 1;
   min-width: 0;
   font-size: 1.08rem;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   letter-spacing: 0.03em;
+}
+
+.spotlight-track {
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform;
+  transition: transform 0.22s ease-out;
 }
 
 .spotlight-line.is-placeholder {
   color: #cfc8be;
   font-weight: 500;
   font-size: 0.94rem;
+  text-overflow: ellipsis;
 }
 
-.ocr-mini-status {
-  flex-shrink: 0;
-  background: var(--primary);
+/* 畫面正中央：辨識中 / 模型下載 / 讀取中進度提示 */
+.center-progress-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(23, 20, 18, 0.42);
+  backdrop-filter: blur(2px);
+}
+
+.center-progress-card {
+  width: min(300px, calc(100vw - 40px));
+  background: rgba(23, 20, 18, 0.95);
+  border: 2px solid var(--hc-border);
   color: #fffdf8;
-  padding: 2px 8px;
-  font-size: 0.78rem;
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+
+.progress-spinner {
+  width: 38px;
+  height: 38px;
+  border: 4px solid rgba(255, 224, 102, 0.25);
+  border-top-color: var(--hc-border);
+  border-radius: 50%;
+  animation: spin360 0.85s linear infinite;
+}
+
+@keyframes spin360 {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.center-progress-text {
+  font-size: 0.95rem;
   font-weight: 800;
+  color: #fffdf8;
+}
+
+.center-progress-track {
+  width: 100%;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.center-progress-fill {
+  width: 0%;
+  height: 100%;
+  background: var(--hc-border);
+  transition: width 0.18s ease;
+}
+
+.center-progress-pct {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--hc-border);
 }
 
 .spoken-highlight {

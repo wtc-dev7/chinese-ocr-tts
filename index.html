@@ -24,7 +24,18 @@
     <div id="top-reading-bar" class="top-reading-bar" aria-live="polite" aria-atomic="true">
       <span id="spotlight-counter" class="spotlight-counter">0/0</span>
       <div id="spotlight-text" class="spotlight-line is-placeholder">請拍照或於設定選擇圖片</div>
-      <span id="ocr-mini-status" class="ocr-mini-status hidden">辨識中 0%</span>
+    </div>
+
+    <!-- 畫面正中央：辨識中 / 模型下載 / 讀取中進度提示 -->
+    <div id="center-progress-overlay" class="center-progress-overlay hidden" role="status" aria-live="polite" aria-busy="true">
+      <div class="center-progress-card">
+        <div class="progress-spinner" aria-hidden="true"></div>
+        <div id="center-progress-text" class="center-progress-text">正在準備辨識…</div>
+        <div class="center-progress-track" aria-hidden="true">
+          <div id="center-progress-fill" class="center-progress-fill"></div>
+        </div>
+        <div id="center-progress-pct" class="center-progress-pct">0%</div>
+      </div>
     </div>
 
     <!-- 照片預覽與觸控操作區 -->
@@ -320,12 +331,12 @@
 
   <script src="./vendor/tesseract/tesseract.min.js"></script>
   <script src="./vendor/paddleocr/ort/ort.min.js"></script>
-  <script src="./js/layout-analyzer.js?v=29"></script>
-  <script src="./js/s2t.js?v=29"></script>
-  <script src="./js/proofreader.js?v=29"></script>
-  <script src="./js/paddle-ocr.js?v=29"></script>
-  <script src="./js/ocr-engine.js?v=29"></script>
-  <script src="./js/tts-engine.js?v=29"></script>
-  <script src="./js/app.js?v=29"></script>
+  <script src="./js/layout-analyzer.js?v=30"></script>
+  <script src="./js/s2t.js?v=30"></script>
+  <script src="./js/proofreader.js?v=30"></script>
+  <script src="./js/paddle-ocr.js?v=30"></script>
+  <script src="./js/ocr-engine.js?v=30"></script>
+  <script src="./js/tts-engine.js?v=30"></script>
+  <script src="./js/app.js?v=30"></script>
 </body>
 </html>

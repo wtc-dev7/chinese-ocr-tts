@@ -75,7 +75,10 @@
 
     spotlightCounter: document.getElementById('spotlight-counter'),
     spotlightText: document.getElementById('spotlight-text'),
-    ocrMiniStatus: document.getElementById('ocr-mini-status'),
+    centerProgressOverlay: document.getElementById('center-progress-overlay'),
+    centerProgressText: document.getElementById('center-progress-text'),
+    centerProgressFill: document.getElementById('center-progress-fill'),
+    centerProgressPct: document.getElementById('center-progress-pct'),
 
     detectedBadge: document.getElementById('detected-badge'),
     charCount: document.getElementById('char-count'),
@@ -394,6 +397,41 @@
     }
   }
 
+  function showCenterProgress(text, pct) {
+    if (!els.centerProgressOverlay) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    els.centerProgressOverlay.classList.remove('hidden');
+    if (text) els.centerProgressText.textContent = text;
+    els.centerProgressFill.style.width = `${clamped}%`;
+    els.centerProgressPct.textContent = `${clamped}%`;
+  }
+
+  function hideCenterProgress() {
+    if (!els.centerProgressOverlay) return;
+    els.centerProgressOverlay.classList.add('hidden');
+  }
+
+  function updateSpotlightMarquee() {
+    const track = els.spotlightText.querySelector('.spotlight-track');
+    if (!track) return;
+    const containerW = els.spotlightText.clientWidth;
+    const trackW = track.scrollWidth;
+    if (!containerW || trackW <= containerW) {
+      track.style.transform = 'translateX(0px)';
+      return;
+    }
+    const activeEl = track.querySelector('.spoken-highlight');
+    if (!activeEl) {
+      track.style.transform = 'translateX(0px)';
+      return;
+    }
+    const activeCenter = activeEl.offsetLeft + activeEl.offsetWidth / 2;
+    const halfBox = containerW / 2;
+    const maxShift = Math.max(0, trackW - containerW);
+    const shift = Math.min(maxShift, Math.max(0, activeCenter - halfBox));
+    track.style.transform = `translateX(${-Math.round(shift)}px)`;
+  }
+
   function renderHighlightedState(sentenceIndex, charStart, charLength, isPlaying) {
     const total = state.sentences.length;
     if (total === 0) {
@@ -412,7 +450,8 @@
 
     els.spotlightText.classList.remove('is-placeholder');
     const spotlightHtml = buildRichSentenceHtml(currentChars, currentSentence, charStart, charLength, isPlaying, 'spoken-highlight');
-    els.spotlightText.innerHTML = spotlightHtml;
+    els.spotlightText.innerHTML = `<span class="spotlight-track">${spotlightHtml}</span>`;
+    updateSpotlightMarquee();
     els.focusText.innerHTML = spotlightHtml;
     renderPhotoOverlay(safeIdx, charStart, charLength, isPlaying);
 
@@ -671,10 +710,12 @@
       showToast('請選擇圖片檔案');
       return;
     }
+    showCenterProgress('正在讀取圖片…', 35);
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
+      hideCenterProgress();
       state.sourceImage = img;
       state.rotation = 0;
       state.zoom = 1.0;
@@ -685,6 +726,7 @@
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
+      hideCenterProgress();
       showToast('圖片讀取失敗');
     };
     img.src = url;
@@ -787,8 +829,7 @@
     tts.stop();
     state.isScanning = true;
     syncScanButtons();
-    els.ocrMiniStatus.textContent = '辨識中 0%';
-    els.ocrMiniStatus.classList.remove('hidden');
+    showCenterProgress('正在準備辨識…', 5);
     els.detectedBadge.classList.add('hidden');
 
     try {
@@ -801,8 +842,8 @@
         direction: state.direction,
         examEnhance: state.examEnhance,
         cropRect: state.cropRect,
-        onProgress: (_text, pct) => {
-          els.ocrMiniStatus.textContent = `辨識中 ${pct}%`;
+        onProgress: (text, pct) => {
+          showCenterProgress(text || '正在離線辨識文字…', pct);
         }
       });
 
@@ -825,7 +866,7 @@
     } finally {
       state.isScanning = false;
       syncScanButtons();
-      els.ocrMiniStatus.classList.add('hidden');
+      hideCenterProgress();
     }
   }
 
