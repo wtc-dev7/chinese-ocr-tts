@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mingdu-offline-v32';
+const CACHE_NAME = 'mingdu-offline-v33';
 
 // 僅預先快取輕量核心介面程式，讓手機初次開啟 1 秒內即刻就緒；
 // vendor/ 大型模型檔改為首次使用時自動快取（Cache-First）

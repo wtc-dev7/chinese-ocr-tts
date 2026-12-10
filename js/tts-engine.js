@@ -25,7 +25,9 @@
       this._speakToken = 0;
       this._boundaryFired = false;
       this._fallbackTimer = null;
-      this._keepAliveTimer = null;
+      this._watchdogTimer = null;
+      this._chunks = [];
+      this._chunkIndex = 0;
 
       this._initVoices();
     }
@@ -167,6 +169,48 @@
       this.playIndex(this.currentIndex);
     }
 
+    static _normalizeSpoken(text) {
+      return text
+        .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$2分之$1')
+        .replace(/\\sqrt\{([^{}]+)\}/g, '根號$1')
+        .replace(/√(\w+)/g, '根號$1')
+        .replace(/×/g, '乘以')
+        .replace(/÷/g, '除以')
+        .replace(/²/g, '平方')
+        .replace(/³/g, '立方');
+    }
+
+    /**
+     * 將單句依 ≤22 字分段送入 Web Speech API，避免長句超過 ~15 秒／50 字後語音中斷或漏發 onend
+     */
+    static _buildChunks(text) {
+      const MAX_CHUNK = 22;
+      if (text.length <= MAX_CHUNK) {
+        return [{ origStart: 0, origLen: text.length, spoken: TtsEngine._normalizeSpoken(text) }];
+      }
+      const chunks = [];
+      let pos = 0;
+      while (pos < text.length) {
+        let end = Math.min(text.length, pos + MAX_CHUNK);
+        if (end < text.length) {
+          // 優先在標點或空白處切分，避免把英文單字或片語硬生生切半
+          const slice = text.slice(pos, end);
+          const breakMatch = slice.match(/^.*([，、,；;：:\s])/);
+          if (breakMatch && breakMatch[0].length >= 8) {
+            end = pos + breakMatch[0].length;
+          }
+        }
+        const sub = text.slice(pos, end);
+        chunks.push({
+          origStart: pos,
+          origLen: sub.length,
+          spoken: TtsEngine._normalizeSpoken(sub)
+        });
+        pos = end;
+      }
+      return chunks;
+    }
+
     playIndex(index) {
       if (!this.isSupported() || this.sentences.length === 0) return;
       const safeIndex = Math.max(0, Math.min(this.sentences.length - 1, index));
@@ -182,20 +226,26 @@
       this.currentIndex = safeIndex;
       this.isPlaying = true;
       this.isPaused = false;
-      this._boundaryFired = false;
 
       const text = this.sentences[safeIndex];
-      // 將標準 LaTeX 分數與數學符號轉為自然中文口語供朗讀（如 \frac{1}{2} -> 2分之1）
-      const spokenText = text
-        .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$2分之$1')
-        .replace(/\\sqrt\{([^{}]+)\}/g, '根號$1')
-        .replace(/√(\w+)/g, '根號$1')
-        .replace(/×/g, '乘以')
-        .replace(/÷/g, '除以')
-        .replace(/²/g, '平方')
-        .replace(/³/g, '立方');
+      this._chunks = TtsEngine._buildChunks(text);
+      this._chunkIndex = 0;
 
-      const utterance = new SpeechSynthesisUtterance(spokenText);
+      this._emitState();
+      this._emitProgress(safeIndex, 0, Math.min(2, text.length));
+      this._speakChunk(token, safeIndex, 0);
+    }
+
+    _speakChunk(token, sentenceIndex, chunkIndex) {
+      if (token !== this._speakToken || !this.isPlaying) return;
+      const chunk = this._chunks[chunkIndex];
+      if (!chunk) return;
+
+      this._clearTimers();
+      this._chunkIndex = chunkIndex;
+      this._boundaryFired = false;
+
+      const utterance = new SpeechSynthesisUtterance(chunk.spoken);
       utterance.rate = this.rate;
       utterance.lang = 'zh-TW';
 
@@ -205,29 +255,13 @@
         utterance.lang = voice.lang || 'zh-TW';
       }
 
-      utterance.onstart = () => {
-        if (token !== this._speakToken) return;
-        this._emitProgress(safeIndex, 0, Math.min(2, text.length));
-        this._startFallbackHighlight(token, safeIndex, text);
-        this._startKeepAlive();
-      };
-
-      utterance.onboundary = (event) => {
-        if (token !== this._speakToken) return;
-        this._boundaryFired = true;
-        this._clearFallbackTimer();
-        const start = typeof event.charIndex === 'number' ? event.charIndex : 0;
-        const len = typeof event.charLength === 'number' && event.charLength > 0
-          ? event.charLength
-          : Math.min(3, Math.max(1, text.length - start));
-        this._emitProgress(safeIndex, start, len);
-      };
-
-      utterance.onend = () => {
-        if (token !== this._speakToken) return;
+      const finishChunk = () => {
+        if (token !== this._speakToken || this.isPaused || !this.isPlaying) return;
         this._clearTimers();
-        if (safeIndex + 1 < this.sentences.length) {
-          this.playIndex(safeIndex + 1);
+        if (chunkIndex + 1 < this._chunks.length) {
+          this._speakChunk(token, sentenceIndex, chunkIndex + 1);
+        } else if (sentenceIndex + 1 < this.sentences.length) {
+          this.playIndex(sentenceIndex + 1);
         } else {
           this.isPlaying = false;
           this.isPaused = false;
@@ -235,6 +269,26 @@
           if (this.callbacks.onComplete) this.callbacks.onComplete();
         }
       };
+
+      utterance.onstart = () => {
+        if (token !== this._speakToken) return;
+        this._emitProgress(sentenceIndex, chunk.origStart, Math.min(2, chunk.origLen));
+        this._startFallbackHighlight(token, sentenceIndex, chunk.origStart, chunk.origLen);
+        this._startWatchdog(token, chunk.spoken.length, finishChunk);
+      };
+
+      utterance.onboundary = (event) => {
+        if (token !== this._speakToken) return;
+        this._boundaryFired = true;
+        this._clearFallbackTimer();
+        const localStart = typeof event.charIndex === 'number' ? Math.min(chunk.origLen - 1, event.charIndex) : 0;
+        const len = typeof event.charLength === 'number' && event.charLength > 0
+          ? event.charLength
+          : Math.min(3, Math.max(1, chunk.origLen - localStart));
+        this._emitProgress(sentenceIndex, chunk.origStart + localStart, len);
+      };
+
+      utterance.onend = finishChunk;
 
       utterance.onerror = (err) => {
         if (token !== this._speakToken) return;
@@ -251,8 +305,8 @@
         }
       };
 
-      this._emitState();
-      this._emitProgress(safeIndex, 0, Math.min(2, text.length));
+      // 即使 onstart 延遲或未觸發，也先啟動看門狗避免卡死
+      this._startWatchdog(token, chunk.spoken.length, finishChunk);
       this.synth.speak(utterance);
     }
 
@@ -272,10 +326,13 @@
       try {
         this.synth.resume();
       } catch (_) {
-        this.playIndex(this.currentIndex);
+        this._speakChunk(this._speakToken, this.currentIndex, this._chunkIndex);
+        this._emitState();
         return;
       }
-      this._startKeepAlive();
+      if (!this.synth.speaking) {
+        this._speakChunk(this._speakToken, this.currentIndex, this._chunkIndex);
+      }
       this._emitState();
     }
 
@@ -317,10 +374,9 @@
     /**
      * 部分行動瀏覽器朗讀中文時不會觸發 onboundary，使用依語速校準的平滑進度估算作為備援
      */
-    _startFallbackHighlight(token, sentenceIndex, text) {
+    _startFallbackHighlight(token, sentenceIndex, origStart, origLen) {
       this._clearFallbackTimer();
-      const totalChars = text.length;
-      if (totalChars <= 1) return;
+      if (origLen <= 1) return;
 
       const msPerChar = 235 / this.rate;
       const startTime = performance.now();
@@ -331,9 +387,9 @@
           return;
         }
         const elapsed = performance.now() - startTime;
-        const charIdx = Math.min(totalChars - 1, Math.floor(elapsed / msPerChar));
-        const chunkLen = Math.min(3, totalChars - charIdx);
-        this._emitProgress(sentenceIndex, charIdx, chunkLen);
+        const localIdx = Math.min(origLen - 1, Math.floor(elapsed / msPerChar));
+        const chunkLen = Math.min(3, origLen - localIdx);
+        this._emitProgress(sentenceIndex, origStart + localIdx, chunkLen);
       }, 120);
     }
 
@@ -345,26 +401,25 @@
     }
 
     /**
-     * 避免部分桌面／Android Chrome 超過 15 秒自動暫停 speechSynthesis
+     * 若瀏覽器語音引擎未觸發 onend（例如部分 iOS/Android 裝置），於合理超時後自動接續下一段，避免卡死
      */
-    _startKeepAlive() {
-      if (this._keepAliveTimer) clearInterval(this._keepAliveTimer);
-      this._keepAliveTimer = setInterval(() => {
-        if (!this.synth || !this.isPlaying || this.isPaused) return;
-        if (this.synth.speaking && !this.synth.paused) {
-          try {
-            this.synth.pause();
-            this.synth.resume();
-          } catch (_) {}
-        }
-      }, 11000);
+    _startWatchdog(token, spokenLen, onTimeout) {
+      if (this._watchdogTimer) clearTimeout(this._watchdogTimer);
+      const expectedMs = Math.max(2500, (spokenLen * (260 / this.rate)) + 4500);
+      this._watchdogTimer = setTimeout(() => {
+        if (token !== this._speakToken || this.isPaused || !this.isPlaying) return;
+        try {
+          this.synth.cancel();
+        } catch (_) {}
+        onTimeout();
+      }, expectedMs);
     }
 
     _clearTimers() {
       this._clearFallbackTimer();
-      if (this._keepAliveTimer) {
-        clearInterval(this._keepAliveTimer);
-        this._keepAliveTimer = null;
+      if (this._watchdogTimer) {
+        clearTimeout(this._watchdogTimer);
+        this._watchdogTimer = null;
       }
     }
 
