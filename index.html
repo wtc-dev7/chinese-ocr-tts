@@ -2,11 +2,11 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f4efe4" />
-  <meta name="description" content="離線掃描作業與書頁中文字並朗讀，支援自動直書／橫書辨識、字詞螢光筆高亮與高對比即時朗讀。" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#171412" />
+  <meta name="description" content="離線掃描作業與書頁中文字並朗讀，支援直書與橫書自動辨識、字詞螢光筆高亮與高對比即時朗讀。" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="文字辨識轉語音生成" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon-192.svg" />
@@ -15,252 +15,235 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <header class="app-header">
-    <div class="header-inner">
-      <div class="brand">
-        <div class="brand-logo" aria-hidden="true">讀</div>
-        <div class="brand-text">
-          <h1>文字辨識轉語音生成</h1>
+  <input id="input-camera" type="file" accept="image/*" capture="environment" hidden />
+  <input id="input-file" type="file" accept="image/*" hidden />
+
+  <!-- 全螢幕照片顯示框 -->
+  <main id="photo-card" class="fullscreen-stage-root">
+    <!-- 畫面上方：單行正在朗讀的文字（高對比） -->
+    <div id="top-reading-bar" class="top-reading-bar" aria-live="polite" aria-atomic="true">
+      <span id="spotlight-counter" class="spotlight-counter">0/0</span>
+      <div id="spotlight-text" class="spotlight-line is-placeholder">請拍照或於設定選擇圖片</div>
+      <span id="ocr-mini-status" class="ocr-mini-status hidden">辨識中 0%</span>
+    </div>
+
+    <!-- 照片預覽與觸控操作區 -->
+    <div id="drop-zone" class="preview-zone" tabindex="0" aria-label="圖片顯示與操作區">
+      <div id="preview-empty" class="preview-empty">
+        <p class="empty-title">文字辨識轉語音生成</p>
+        <p class="empty-sub">點擊下方「拍照」或於「設定」選取圖片與範例</p>
+      </div>
+      <div id="preview-wrap" class="preview-wrap hidden">
+        <div id="zoom-viewport" class="zoom-viewport">
+          <div class="canvas-stage" id="canvas-stage">
+            <canvas id="preview-canvas" aria-label="已載入的圖片預覽"></canvas>
+            <canvas id="overlay-canvas" class="overlay-canvas" aria-hidden="true"></canvas>
+            <div id="crop-box" class="crop-box hidden" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主畫面唯一懸浮的 4 個按鈕：拍照、播放控制、速度、設定 -->
+    <nav class="floating-dock" aria-label="主功能控制">
+      <button id="btn-camera" class="dock-btn dock-accent" type="button" aria-label="拍照">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+          <circle cx="12" cy="13" r="4"/>
+        </svg>
+        <span>拍照</span>
+      </button>
+
+      <button id="btn-play-pause" class="dock-btn dock-primary" type="button" disabled aria-label="開始朗讀">
+        <svg id="icon-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        <span id="play-label">朗讀</span>
+      </button>
+
+      <button id="btn-speed-cycle" class="dock-btn" type="button" aria-label="切換朗讀速度">
+        <span id="speed-value" class="dock-speed-num">1.0x</span>
+        <span>速度</span>
+      </button>
+
+      <button id="btn-settings" class="dock-btn" type="button" aria-label="開啟設定">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span>設定</span>
+      </button>
+    </nav>
+  </main>
+
+  <!-- 設定抽屜面板（收納所有圖片、辨識模型、朗讀細節與筆記全文選項） -->
+  <div id="settings-drawer" class="settings-drawer hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div id="settings-backdrop" class="settings-backdrop"></div>
+    <div class="settings-panel">
+      <div class="settings-header">
+        <div class="settings-title-wrap">
+          <h2 id="settings-title">設定與辨識筆記</h2>
           <span id="offline-badge" class="status-pill status-loading" role="status" aria-live="polite">
             <span class="status-dot" aria-hidden="true"></span>
-            <span id="offline-badge-text">準備離線環境…</span>
+            <span id="offline-badge-text">準備中…</span>
           </span>
         </div>
+        <button id="btn-close-settings" class="ghost-btn" type="button">關閉</button>
       </div>
 
-      <div class="header-actions">
-        <div class="font-controls" role="group" aria-label="文字大小">
-          <button id="btn-font-down" class="icon-btn" type="button" title="縮小文字">A-</button>
-          <button id="btn-font-up" class="icon-btn" type="button" title="放大文字">A+</button>
-        </div>
-        <button id="btn-fullscreen-focus" class="pill-btn" type="button">大字高對比</button>
+      <div class="settings-body">
+        <!-- 圖片來源與測試範例 -->
+        <section class="setting-block">
+          <h3>圖片與操作</h3>
+          <div class="btn-grid">
+            <button id="btn-gallery" class="btn-soft" type="button">選取圖片</button>
+            <button id="btn-scan" class="primary-cta" type="button" disabled>
+              <span id="btn-scan-label">重新掃描</span>
+            </button>
+            <button id="btn-sample-exam" class="ghost-btn" type="button">考卷範例</button>
+            <button id="btn-sample-horiz" class="ghost-btn" type="button">橫書範例</button>
+            <button id="btn-sample-vert" class="ghost-btn" type="button">直書範例</button>
+            <button id="btn-clear-crop" class="ghost-btn hidden" type="button">取消框選</button>
+          </div>
+
+          <div id="image-toolbar" class="sub-toolbar hidden">
+            <div class="zoom-group" role="group" aria-label="圖片縮放">
+              <button id="btn-zoom-out" class="tool-btn" type="button">-</button>
+              <span id="zoom-label" class="zoom-label">100%</span>
+              <button id="btn-zoom-in" class="tool-btn" type="button">+</button>
+              <button id="btn-zoom-reset" class="tool-btn" type="button">1:1</button>
+            </div>
+            <button id="btn-rotate-left" class="tool-btn" type="button">左轉</button>
+            <button id="btn-rotate-right" class="tool-btn" type="button">右轉</button>
+            <button id="btn-clear-image" class="tool-btn danger-btn" type="button">清除圖片</button>
+          </div>
+        </section>
+
+        <!-- 辨識模型與參數 -->
+        <section class="setting-block">
+          <h3>辨識設定</h3>
+          <div class="form-row">
+            <label for="select-lang">辨識模型</label>
+            <select id="select-lang" class="select-input">
+              <optgroup label="RapidOCR 最新離線模型">
+                <option value="rapidocr_v6_exam" selected>RapidOCR PP-OCRv6（考卷強化・預設）</option>
+                <option value="rapidocr_v6">RapidOCR PP-OCRv6（標準多語言）</option>
+                <option value="rapidocr_v5">RapidOCR PP-OCRv5（手寫／繁中強化）</option>
+                <option value="rapidocr_v4">RapidOCR PP-OCRv4（標準高精度）</option>
+              </optgroup>
+              <optgroup label="Tesseract 繁體中文">
+                <option value="chi_tra_paper">考卷紙張・對比增強</option>
+                <option value="chi_tra">繁體中文・標準精細</option>
+                <option value="chi_tra+eng">繁中英數・混合精辨</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <label>排版方向</label>
+            <div class="segmented-control" id="direction-control" role="radiogroup" aria-label="排版方向">
+              <button type="button" class="seg-btn active" data-dir="auto" aria-checked="true" role="radio">自動</button>
+              <button type="button" class="seg-btn icon-seg-btn" data-dir="horizontal" aria-checked="false" role="radio" title="橫書" aria-label="橫書">
+                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="square" aria-hidden="true">
+                  <line x1="4" y1="6" x2="20" y2="6" />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                  <line x1="4" y1="18" x2="15" y2="18" />
+                </svg>
+              </button>
+              <button type="button" class="seg-btn icon-seg-btn" data-dir="vertical" aria-checked="false" role="radio" title="直書" aria-label="直書">
+                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="square" aria-hidden="true">
+                  <line x1="18" y1="4" x2="18" y2="20" />
+                  <line x1="12" y1="4" x2="12" y2="20" />
+                  <line x1="6" y1="4" x2="6" y2="15" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="check-row">
+            <label class="inline-check" for="chk-exam-enhance">
+              <input id="chk-exam-enhance" type="checkbox" checked />
+              <span>去陰影／濾注音</span>
+            </label>
+            <label class="inline-check" for="chk-autocorrect">
+              <input id="chk-autocorrect" type="checkbox" checked />
+              <span>自動訂正語句</span>
+            </label>
+            <label class="inline-check" for="chk-show-boxes">
+              <input id="chk-show-boxes" type="checkbox" checked />
+              <span>顯示辨識框</span>
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label for="highlight-alpha-slider">螢光筆透明度（<span id="highlight-alpha-val">50%</span>）</label>
+            <input id="highlight-alpha-slider" class="range-input" type="range" min="0.1" max="0.9" step="0.05" value="0.5" />
+          </div>
+        </section>
+
+        <!-- 精細朗讀控制 -->
+        <section class="setting-block">
+          <h3>朗讀細節</h3>
+          <div class="btn-grid">
+            <button id="btn-prev" class="ghost-btn" type="button" disabled>上一句</button>
+            <button id="btn-next" class="ghost-btn" type="button" disabled>下一句</button>
+            <button id="btn-stop" class="ghost-btn danger-btn" type="button" disabled>停止朗讀</button>
+            <button id="btn-fullscreen-focus" class="ghost-btn" type="button">大字高對比視窗</button>
+          </div>
+
+          <div class="form-row">
+            <label for="speed-slider">精細語速（<span id="speed-detail-val">1.0x</span>）</label>
+            <input id="speed-slider" class="range-input" type="range" min="0.5" max="2.0" step="0.1" value="1.0" />
+          </div>
+
+          <div class="form-row">
+            <label for="select-voice">朗讀語音</label>
+            <select id="select-voice" class="select-input">
+              <option value="">載入語音中…</option>
+            </select>
+          </div>
+
+          <div class="form-row-inline">
+            <span>筆記字體大小</span>
+            <div class="font-controls">
+              <button id="btn-font-down" class="tool-btn" type="button">A-</button>
+              <button id="btn-font-up" class="tool-btn" type="button">A+</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 辨識全文筆記（可點選句子、編輯與複製） -->
+        <section class="setting-block">
+          <div class="block-head">
+            <h3>辨識全文 <span id="detected-badge" class="badge hidden"></span></h3>
+            <div class="transcript-tools">
+              <button id="btn-toggle-edit" class="ghost-btn" type="button" disabled>編輯</button>
+              <button id="btn-copy" class="ghost-btn" type="button" disabled>複製</button>
+            </div>
+          </div>
+
+          <div class="legend-bar">
+            <span id="char-count" class="muted-count">0 字</span>
+            <div class="legend-items">
+              <span class="legend-chip legend-red">紅字：低信心 (&lt;90%)</span>
+              <span class="legend-chip legend-blue">藍字：已訂正</span>
+            </div>
+          </div>
+
+          <div id="sentence-list" class="sentence-list" role="region" aria-label="辨識結果列表">
+            <p class="empty-transcript">尚無辨識結果</p>
+          </div>
+
+          <div id="edit-container" class="edit-container hidden">
+            <textarea id="edit-textarea" class="edit-textarea" rows="6" placeholder="手動修正文字…"></textarea>
+            <div class="edit-actions">
+              <button id="btn-save-edit" class="primary-cta" type="button">套用</button>
+              <button id="btn-cancel-edit" class="ghost-btn" type="button">取消</button>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
-  </header>
-
-  <main class="app-main">
-    <!-- 上方一橫欄：精簡控制區 -->
-    <section class="notebook-card controls-topbar" aria-label="操作控制列">
-      <input id="input-camera" type="file" accept="image/*" capture="environment" hidden />
-      <input id="input-file" type="file" accept="image/*" hidden />
-
-      <div class="topbar-row">
-        <!-- 圖片與掃描區 -->
-        <div class="ctrl-group">
-          <button id="btn-camera" class="btn-soft btn-accent" type="button">拍照</button>
-          <button id="btn-gallery" class="btn-soft" type="button">選圖</button>
-          <button id="btn-sample-exam" class="ghost-btn" type="button">考卷範例</button>
-          <button id="btn-sample-horiz" class="ghost-btn" type="button">橫書範例</button>
-          <button id="btn-sample-vert" class="ghost-btn" type="button">直書範例</button>
-        </div>
-
-        <div class="ctrl-group">
-          <select id="select-lang" class="select-input compact-select" aria-label="辨識模型">
-            <optgroup label="RapidOCR 最新離線模型">
-              <option value="rapidocr_v6_exam" selected>RapidOCR PP-OCRv6（考卷強化・預設）</option>
-              <option value="rapidocr_v6">RapidOCR PP-OCRv6（標準多語言）</option>
-              <option value="rapidocr_v5">RapidOCR PP-OCRv5（手寫／繁中強化）</option>
-              <option value="rapidocr_v4">RapidOCR PP-OCRv4（標準高精度）</option>
-            </optgroup>
-            <optgroup label="Tesseract 繁體中文">
-              <option value="chi_tra_paper">考卷紙張・對比增強</option>
-              <option value="chi_tra">繁體中文・標準精細</option>
-              <option value="chi_tra+eng">繁中英數・混合精辨</option>
-            </optgroup>
-          </select>
-
-          <div class="segmented-control compact-seg" id="direction-control" role="radiogroup" aria-label="排版方向">
-            <button type="button" class="seg-btn active" data-dir="auto" aria-checked="true" role="radio" title="自動辨認">自動</button>
-            <button type="button" class="seg-btn icon-seg-btn" data-dir="horizontal" aria-checked="false" role="radio" title="橫書" aria-label="橫書">
-              <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="square" aria-hidden="true">
-                <line x1="4" y1="6" x2="20" y2="6" />
-                <line x1="4" y1="12" x2="20" y2="12" />
-                <line x1="4" y1="18" x2="15" y2="18" />
-              </svg>
-            </button>
-            <button type="button" class="seg-btn icon-seg-btn" data-dir="vertical" aria-checked="false" role="radio" title="直書" aria-label="直書">
-              <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="square" aria-hidden="true">
-                <line x1="18" y1="4" x2="18" y2="20" />
-                <line x1="12" y1="4" x2="12" y2="20" />
-                <line x1="6" y1="4" x2="6" y2="15" />
-              </svg>
-            </button>
-          </div>
-
-          <label class="inline-check" for="chk-exam-enhance">
-            <input id="chk-exam-enhance" type="checkbox" checked />
-            <span>去陰影／濾注音</span>
-          </label>
-
-          <label class="inline-check" for="chk-autocorrect">
-            <input id="chk-autocorrect" type="checkbox" checked />
-            <span>自動訂正語句</span>
-          </label>
-        </div>
-      </div>
-
-      <div id="ocr-progress-box" class="progress-box hidden" role="status" aria-live="polite">
-        <div class="progress-header">
-          <span id="ocr-progress-text">準備辨識中…</span>
-          <span id="ocr-progress-pct">0%</span>
-        </div>
-        <div class="progress-track">
-          <div id="ocr-progress-bar" class="progress-bar" style="width: 0%"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 下方響應式雙欄：左側圖片 ＋ 右側逐行朗讀筆記 -->
-    <div class="workspace-split">
-      <!-- 左側：圖片預覽與縮放（右上角含開始掃描與全螢幕） -->
-      <section id="photo-card" class="notebook-card photo-card" aria-labelledby="photo-heading">
-        <div class="card-header">
-          <h2 id="photo-heading">圖片預覽</h2>
-          <div class="photo-header-right">
-            <div id="image-toolbar" class="image-toolbar hidden">
-              <label class="inline-check compact-check" for="chk-show-boxes">
-                <input id="chk-show-boxes" type="checkbox" checked />
-                <span>辨識框</span>
-              </label>
-              <label class="highlight-alpha-ctrl" for="highlight-alpha-slider" title="調整螢光筆透明度">
-                <span>螢光筆</span>
-                <input id="highlight-alpha-slider" class="alpha-slider" type="range" min="0.1" max="0.9" step="0.05" value="0.5" aria-label="螢光筆透明度" />
-                <span id="highlight-alpha-val" class="alpha-val">50%</span>
-              </label>
-              <div class="zoom-group" role="group" aria-label="圖片縮放">
-                <button id="btn-zoom-out" class="tool-btn" type="button" title="縮小">-</button>
-                <span id="zoom-label" class="zoom-label">100%</span>
-                <button id="btn-zoom-in" class="tool-btn" type="button" title="放大">+</button>
-                <button id="btn-zoom-reset" class="tool-btn" type="button" title="重設">1:1</button>
-              </div>
-              <button id="btn-rotate-left" class="tool-btn" type="button" title="左轉 90°">↺</button>
-              <button id="btn-rotate-right" class="tool-btn" type="button" title="右轉 90°">↻</button>
-              <button id="btn-clear-crop" class="tool-btn hidden" type="button">全圖</button>
-              <button id="btn-clear-image" class="tool-btn danger-btn" type="button">清除</button>
-            </div>
-            <button id="btn-photo-fullscreen" class="tool-btn" type="button" title="圖片全螢幕檢視與操作">全螢幕</button>
-            <button id="btn-scan" class="primary-cta compact-cta" type="button" disabled>
-              <span id="btn-scan-label">開始掃描</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 圖片區上方播放控制列 -->
-        <div id="photo-tts-bar" class="photo-tts-bar">
-          <div class="ctrl-group">
-            <button id="photo-btn-prev" class="icon-ctrl-btn compact-tts-btn" type="button" disabled title="上一句" aria-label="上一句">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
-            </button>
-            <button id="photo-btn-play-pause" class="icon-ctrl-btn play-btn compact-tts-btn" type="button" disabled title="播放／暫停" aria-label="開始朗讀">
-              <svg id="photo-icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-              <svg id="photo-icon-pause" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-            </button>
-            <button id="photo-btn-next" class="icon-ctrl-btn compact-tts-btn" type="button" disabled title="下一句" aria-label="下一句">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-            </button>
-            <button id="photo-btn-stop" class="icon-ctrl-btn stop-btn compact-tts-btn" type="button" disabled title="停止" aria-label="停止朗讀">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>
-            </button>
-          </div>
-          <span id="photo-tts-status" class="photo-tts-status">0 / 0</span>
-        </div>
-
-        <div id="drop-zone" class="preview-zone" tabindex="0" aria-label="圖片預覽與拖曳上傳區">
-          <div id="preview-empty" class="preview-empty">
-            <p class="empty-title">請拍照或選擇圖片</p>
-          </div>
-          <div id="preview-wrap" class="preview-wrap hidden">
-            <div id="zoom-viewport" class="zoom-viewport">
-              <div class="canvas-stage" id="canvas-stage">
-                <canvas id="preview-canvas" aria-label="已載入的圖片預覽"></canvas>
-                <canvas id="overlay-canvas" class="overlay-canvas" aria-hidden="true"></canvas>
-                <div id="crop-box" class="crop-box hidden" aria-hidden="true"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 右側：逐行朗讀筆記區（上方含播放控制項） -->
-      <section class="notebook-card reading-card" aria-labelledby="reader-heading">
-        <div class="card-header">
-          <div class="header-left-group">
-            <h2 id="reader-heading">逐行朗讀筆記</h2>
-            <span id="detected-badge" class="badge hidden"></span>
-          </div>
-          <div class="transcript-tools">
-            <button id="btn-toggle-edit" class="ghost-btn" type="button" disabled>編輯</button>
-            <button id="btn-copy" class="ghost-btn" type="button" disabled>複製</button>
-          </div>
-        </div>
-
-        <!-- 播放控制項移至逐行朗讀筆記區上方 -->
-        <div class="tts-inline-bar">
-          <div class="ctrl-group">
-            <button id="btn-prev" class="icon-ctrl-btn" type="button" disabled title="上一句" aria-label="上一句">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
-            </button>
-            <button id="btn-play-pause" class="icon-ctrl-btn play-btn" type="button" disabled title="播放／暫停" aria-label="開始朗讀">
-              <svg id="icon-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-              <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-            </button>
-            <button id="btn-next" class="icon-ctrl-btn" type="button" disabled title="下一句" aria-label="下一句">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-            </button>
-            <button id="btn-stop" class="icon-ctrl-btn stop-btn" type="button" disabled title="停止" aria-label="停止朗讀">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>
-            </button>
-            <span id="speed-value" class="speed-badge">1.0x</span>
-          </div>
-
-          <div class="ctrl-group speed-group">
-            <input id="speed-slider" class="range-slider compact-slider" type="range" min="0.5" max="2.0" step="0.1" value="1.0" aria-label="朗讀速度" />
-            <div class="speed-presets" role="group" aria-label="語速預設">
-              <button type="button" class="preset-btn" data-rate="0.7">0.7x</button>
-              <button type="button" class="preset-btn active" data-rate="1.0">1.0x</button>
-              <button type="button" class="preset-btn" data-rate="1.3">1.3x</button>
-              <button type="button" class="preset-btn" data-rate="1.6">1.6x</button>
-            </div>
-          </div>
-
-          <select id="select-voice" class="select-input voice-select-full" aria-label="朗讀語音">
-            <option value="">載入語音中…</option>
-          </select>
-        </div>
-
-        <!-- 唯一的高對比區塊：正在朗讀文字 -->
-        <div class="spotlight-stage" aria-live="polite" aria-atomic="true">
-          <div class="spotlight-bar">
-            <span class="spotlight-tag">正在朗讀</span>
-            <span id="spotlight-counter" class="spotlight-counter">0 / 0</span>
-          </div>
-          <div id="spotlight-text" class="spotlight-text is-placeholder">
-            尚未開始朗讀
-          </div>
-        </div>
-
-        <div class="legend-bar">
-          <span id="char-count" class="muted-count">0 字</span>
-          <div class="legend-items">
-            <span class="legend-chip legend-red">紅字：低信心 (&lt;90%)</span>
-            <span class="legend-chip legend-blue">藍字：已訂正</span>
-          </div>
-        </div>
-
-        <div id="sentence-list" class="sentence-list" role="region" aria-label="辨識結果列表">
-          <p class="empty-transcript">尚無辨識結果</p>
-        </div>
-
-        <div id="edit-container" class="edit-container hidden">
-          <textarea id="edit-textarea" class="edit-textarea" rows="7" placeholder="手動修正文字…"></textarea>
-          <div class="edit-actions">
-            <button id="btn-save-edit" class="primary-cta small-cta" type="button">套用</button>
-            <button id="btn-cancel-edit" class="ghost-btn" type="button">取消</button>
-          </div>
-        </div>
-      </section>
-    </div>
-  </main>
+  </div>
 
   <!-- 內建相機取景視窗（含對齊方格線） -->
   <div id="camera-modal" class="camera-modal hidden" role="dialog" aria-modal="true" aria-labelledby="camera-modal-title">
@@ -284,10 +267,8 @@
         <span class="grid-h" style="top: 75%"></span>
         <div class="grid-frame"></div>
       </div>
-    </div>
-
-    <div class="camera-footer">
-      <button id="btn-camera-capture" class="camera-shutter-btn" type="button">拍照擷取</button>
+      <button id="btn-camera-capture-tl" class="camera-shutter-btn camera-shutter-tl" type="button" data-camera-capture aria-label="拍照擷取（左上快門）">拍照擷取</button>
+      <button id="btn-camera-capture" class="camera-shutter-btn camera-shutter-br" type="button" data-camera-capture aria-label="拍照擷取（右下快門）">拍照擷取</button>
     </div>
   </div>
 
@@ -331,12 +312,12 @@
 
   <script src="./vendor/tesseract/tesseract.min.js"></script>
   <script src="./vendor/paddleocr/ort/ort.min.js"></script>
-  <script src="./js/layout-analyzer.js?v=26"></script>
-  <script src="./js/s2t.js?v=26"></script>
-  <script src="./js/proofreader.js?v=26"></script>
-  <script src="./js/paddle-ocr.js?v=26"></script>
-  <script src="./js/ocr-engine.js?v=26"></script>
-  <script src="./js/tts-engine.js?v=26"></script>
-  <script src="./js/app.js?v=26"></script>
+  <script src="./js/layout-analyzer.js?v=28"></script>
+  <script src="./js/s2t.js?v=28"></script>
+  <script src="./js/proofreader.js?v=28"></script>
+  <script src="./js/paddle-ocr.js?v=28"></script>
+  <script src="./js/ocr-engine.js?v=28"></script>
+  <script src="./js/tts-engine.js?v=28"></script>
+  <script src="./js/app.js?v=28"></script>
 </body>
 </html>
