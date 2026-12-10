@@ -262,16 +262,17 @@
    * 多欄考卷 XY-Cut 與橫書／直書座標排序演算法
    * 支援：數學／社會考卷左右兩欄分欄閱讀、直書由右至左閱讀
    */
-  function sortBoxesByLayout(boxes, isVertical, mapW) {
+  function sortBoxesByLayout(boxes, isVertical, mapW, curveTolerance = false) {
     if (boxes.length <= 1) return boxes.slice();
 
     if (isVertical) {
       const colWidths = boxes.map((b) => b.w).sort((a, b) => a - b);
       const medW = colWidths[Math.floor(colWidths.length / 2)] || 20;
+      const colTol = curveTolerance ? 0.72 : 0.55;
       return boxes.slice().sort((a, b) => {
         const cxa = (a.x0 + a.x1) / 2;
         const cxb = (b.x0 + b.x1) / 2;
-        if (Math.abs(cxa - cxb) <= medW * 0.55) {
+        if (Math.abs(cxa - cxb) <= medW * colTol) {
           return a.y0 - b.y0;
         }
         return cxb - cxa; // 右至左
@@ -281,11 +282,12 @@
     // 橫書：使用遞迴 XY-Cut 偵測左右雙欄／多欄版面
     const heights = boxes.map((b) => b.h).sort((a, b) => a - b);
     const medH = heights[Math.floor(heights.length / 2)] || 20;
+    const rowOverlapRatio = curveTolerance ? 0.25 : 0.42;
 
     function sortSingleColumnHoriz(group) {
       return group.slice().sort((a, b) => {
         const overlapY = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
-        if (overlapY > Math.min(a.h, b.h) * 0.42) {
+        if (overlapY > Math.min(a.h, b.h) * rowOverlapRatio) {
           return a.x0 - b.x0;
         }
         return a.y0 - b.y0;
@@ -574,20 +576,27 @@
   /**
    * 執行 RapidOCR / PaddleOCR 推論
    */
-  async function recognize(sourceCanvas, { variant = 'rapidocr_v6_exam', direction = 'auto', examEnhance = null, onProgress = null } = {}) {
+  async function recognize(sourceCanvas, { variant = 'rapidocr_v6_exam', direction = 'auto', examEnhance = null, curveTolerance = false, onProgress = null } = {}) {
+    const yieldFrame = () => new Promise((r) => setTimeout(r, 0));
     const cfg = await ensureInitialized(variant, onProgress);
     const useEnhance = examEnhance !== null ? examEnhance : cfg.examEnhance;
 
     let workCanvas = sourceCanvas;
-    if (useEnhance && global.LayoutAnalyzer) {
-      if (onProgress) onProgress('正在拉平考卷並消除陰影…', 46);
+    if ((useEnhance || curveTolerance) && global.LayoutAnalyzer) {
+      if (onProgress) onProgress(curveTolerance ? '正在校正歪斜與彎曲版面…' : '正在拉平考卷並消除陰影…', 46);
+      await yieldFrame();
       workCanvas = global.LayoutAnalyzer.tryPerspectiveFlatten(workCanvas);
-      workCanvas = global.LayoutAnalyzer.deskewCanvas(workCanvas);
-      const copy = document.createElement('canvas');
-      copy.width = workCanvas.width;
-      copy.height = workCanvas.height;
-      copy.getContext('2d').drawImage(workCanvas, 0, 0);
-      workCanvas = global.LayoutAnalyzer.removeIlluminationShadows(copy);
+      workCanvas = global.LayoutAnalyzer.deskewCanvas(workCanvas, curveTolerance ? 20 : 12);
+      if (curveTolerance && global.LayoutAnalyzer.dewarpCurvedCanvas) {
+        workCanvas = global.LayoutAnalyzer.dewarpCurvedCanvas(workCanvas);
+      }
+      if (useEnhance) {
+        const copy = document.createElement('canvas');
+        copy.width = workCanvas.width;
+        copy.height = workCanvas.height;
+        copy.getContext('2d').drawImage(workCanvas, 0, 0);
+        workCanvas = global.LayoutAnalyzer.removeIlluminationShadows(copy);
+      }
     }
 
     // 判斷直書／橫書
@@ -696,8 +705,8 @@
 
     let rawBoxes = extractBoxesFromDetMap(detResult.data, detW, detH, {
       thresh: cfg.detThresh,
-      boxThresh: cfg.boxThresh,
-      unclipRatio: cfg.unclipRatio
+      boxThresh: curveTolerance ? Math.max(0.32, cfg.boxThresh - 0.08) : cfg.boxThresh,
+      unclipRatio: curveTolerance ? cfg.unclipRatio + 0.18 : cfg.unclipRatio
     });
 
     if (rawBoxes.length === 0) {
@@ -710,9 +719,10 @@
     if (useEnhance) {
       rawBoxes = filterRubyZhuyinBoxes(rawBoxes, isVertical);
     }
-    rawBoxes = sortBoxesByLayout(rawBoxes, isVertical, detW);
+    rawBoxes = sortBoxesByLayout(rawBoxes, isVertical, detW, curveTolerance);
 
     if (onProgress) onProgress(`正在辨識 ${rawBoxes.length} 個文字區塊…`, 68);
+    await yieldFrame();
 
     let lines = [];
     const recH = 48;
@@ -722,6 +732,7 @@
       if (onProgress && i % 3 === 0) {
         const pct = Math.min(96, Math.round(68 + ((i + 1) / rawBoxes.length) * 28));
         onProgress(`模型辨識中 (${i + 1}/${rawBoxes.length})…`, pct);
+        await yieldFrame();
       }
 
       const sx = (box.x0 / detW) * workCanvas.width;
