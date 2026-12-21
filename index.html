@@ -374,48 +374,48 @@
   <script src="./js/tts-engine.js?v=34"></script>
   <script src="./js/app.js?v=34"></script>
   <script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-  import {
-    getDatabase,
-    ref,
-    runTransaction,
-    onValue,
-    push,
-    set,
-    onDisconnect
-  } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
-
-  const firebaseConfig = {
-    apiKey: "AIzaSyBexXd35izQ14hBfiO7iiUUOESRLg5X36E",
-    authDomain: "bdlab-stats.firebaseapp.com",
-    databaseURL: "https://bdlab-stats-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "bdlab-stats",
-    storageBucket: "bdlab-stats.firebasestorage.app",
-    messagingSenderId: "447928041443",
-    appId: "1:447928041443:web:e7cce92df82e06741eead6",
-    measurementId: "G-Z1NFZ8NQ3J"
-  };
-
-  // 記得每個不同的 GitHub Page 換成不同代稱
-  const PAGE_ID = "chinese-ocr-tts";
-
-  const app = initializeApp(firebaseConfig);
-  const db = getDatabase(app);
-
-  // A. 累計瀏覽次數（進站 +1）
-  runTransaction(ref(db, `stats/${PAGE_ID}/views`), (current) => (current || 0) + 1)
-    .catch(() => {});
-
-  // B. 即時在線追蹤（關網頁／斷線自動移除）
-  const onlineListRef = ref(db, `online/${PAGE_ID}`);
-  onValue(ref(db, ".info/connected"), (snap) => {
-    if (snap.val() === true) {
-      const myConnRef = push(onlineListRef);
-      onDisconnect(myConnRef).remove().then(() => {
-        set(myConnRef, true);
-      });
-    }
-  });
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+    import {
+      getDatabase,
+      ref,
+      runTransaction,
+      onValue,
+      push,
+      set,
+      onDisconnect
+    } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+  
+    const firebaseConfig = {
+      apiKey: "AIzaSyBexXd35izQ14hBfiO7iiUUOESRLg5X36E",
+      authDomain: "bdlab-stats.firebaseapp.com",
+      databaseURL: "https://bdlab-stats-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "bdlab-stats",
+      storageBucket: "bdlab-stats.firebasestorage.app",
+      messagingSenderId: "447928041443",
+      appId: "1:447928041443:web:e7cce92df82e06741eead6",
+      measurementId: "G-Z1NFZ8NQ3J"
+    };
+  
+    // 記得每個不同的 GitHub Page 換成不同代稱
+    const PAGE_ID = "chinese-ocr-tts";
+  
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+  
+    // A. 累計瀏覽次數（進站 +1）
+    runTransaction(ref(db, `stats/${PAGE_ID}/views`), (current) => (current || 0) + 1)
+      .catch(() => {});
+  
+    // B. 即時在線追蹤（關網頁／斷線自動移除）
+    const onlineListRef = ref(db, `online/${PAGE_ID}`);
+    onValue(ref(db, ".info/connected"), (snap) => {
+      if (snap.val() === true) {
+        const myConnRef = push(onlineListRef);
+        onDisconnect(myConnRef).remove().then(() => {
+          set(myConnRef, true);
+        });
+      }
+    });
 </script>
 </body>
 </html>
