@@ -374,7 +374,8 @@
   <script src="./js/tts-engine.js?v=34"></script>
   <script src="./js/app.js?v=34"></script>
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
     import {
       getDatabase,
       ref,
@@ -383,7 +384,7 @@
       push,
       set,
       onDisconnect
-    } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
   
     const firebaseConfig = {
       apiKey: "AIzaSyBexXd35izQ14hBfiO7iiUUOESRLg5X36E",
@@ -397,14 +398,16 @@
     };
   
     // 記得每個不同的 GitHub Page 換成不同代稱
+    // （例如：elementary-circuit-simulator、burning-and-rusting-simulatior）
     const PAGE_ID = "chinese-ocr-tts";
   
     const app = initializeApp(firebaseConfig);
+    const analytics = getAnalytics(app);
     const db = getDatabase(app);
   
     // A. 累計瀏覽次數（進站 +1）
     runTransaction(ref(db, `stats/${PAGE_ID}/views`), (current) => (current || 0) + 1)
-      .catch(() => {});
+      .catch((err) => console.error("瀏覽數寫入失敗：", err));
   
     // B. 即時在線追蹤（關網頁／斷線自動移除）
     const onlineListRef = ref(db, `online/${PAGE_ID}`);
@@ -416,6 +419,6 @@
         });
       }
     });
-</script>
+  </script>
 </body>
 </html>
